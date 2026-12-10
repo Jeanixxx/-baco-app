@@ -410,6 +410,7 @@
   const done = '<button type="button" class="btn btn-primary cs-done" data-calm="close">Listo</button>';
   const TONES = { directo: ['Directo', 'Cifras secas, sin adornos.'], amable: ['Amable', 'Con contexto y calma.'], silencioso: ['Silencioso', 'Solo hablo cuando tú me tocas.'] };
   const SKY = { auto: 'Según la hora', light: 'Día', dark: 'Noche' };
+  const shareOn = () => !!(window.AbacoShare && AbacoShare.enabled());
   const quickOn = () => !!(window.AbacoQuick && AbacoQuick.available() && AbacoQuick.enabled());
 
   const CONFIG_SHEETS = {
@@ -433,6 +434,12 @@
       title: 'Notificación rápida', hint: 'Una notificación fija y silenciosa: escribes «85 tacos» y se guarda al abrir Ábaco.',
       render: () => (window.AbacoQuick && AbacoQuick.available()
         ? opt('quick-set', '1', 'Sí', 'Queda en tu barra de notificaciones', quickOn()) + opt('quick-set', '0', 'No', 'Quitarla de la barra', !quickOn())
+        : '<div class="cs-note">Disponible en la app de Android.</div>') + done
+    },
+    aurora: {
+      title: 'Compartir con Aurora', hint: 'Aurora es tu asistente de voz. Podrá consultar tus movimientos y saldos para responderte; no puede cambiar nada.',
+      render: () => (window.AbacoShare && AbacoShare.available()
+        ? opt('aurora-set', '1', 'Sí', 'Una copia resumida (sin PIN) queda disponible solo para Aurora', shareOn()) + opt('aurora-set', '0', 'No', 'Aurora no ve nada', !shareOn())
         : '<div class="cs-note">Disponible en la app de Android.</div>') + done
     },
     silence: {
@@ -460,6 +467,7 @@
       row('tone', 'Cómo te hablo', TONES[p.tone][0]) + row('sky', 'Cielo', SKY[window.AbacoSky ? AbacoSky.getMode() : 'auto']) +
       row('unit', 'Mi unidad', unit ? cap(unit.singular) : 'Ninguna') + row('pause', 'Pausa antes de pagar', p.pause ? 'Sí' : 'No') +
       row('quick', 'Notificación rápida', window.AbacoQuick && AbacoQuick.available() ? (quickOn() ? 'Sí' : 'No') : 'Android') +
+      row('aurora', 'Compartir con Aurora', window.AbacoShare && AbacoShare.available() ? (shareOn() ? 'Sí' : 'No') : 'Android') +
       row('silence', 'Silencio', silent ? 'Hasta el lunes' : 'No') + '</div>' +
       '<div class="calm-list">' + row('metrics', 'Mis medidas', String(p.metrics.length)) + row('data', 'Mis datos', 'Copias') + '</div>';
     if (window.AbacoCalm) AbacoCalm.refreshSheet();
@@ -523,6 +531,13 @@
         const next = v === '1';
         window.AbacoQuick.setEnabled(next);
         toast(next ? 'Listo: la notificación queda en tu barra' : 'Quité la notificación de la barra');
+        setTimeout(() => render('config'), 200);
+        break;
+      }
+      case 'aurora-set': {
+        const next = v === '1';
+        window.AbacoShare.setEnabled(next, window.AbacoApp && window.AbacoApp.data() ? window.AbacoApp.data().view() : null);
+        toast(next ? 'Listo: Aurora ya puede consultar tus movimientos' : 'Aurora ya no ve tus movimientos');
         setTimeout(() => render('config'), 200);
         break;
       }

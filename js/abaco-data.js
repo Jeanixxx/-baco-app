@@ -42,7 +42,7 @@
     return (err && err.message) || 'No se pudo completar la operación';
   }
 
-  function createDataService({ ledger: initialLedger, app: initialApp = {}, store }) {
+  function createDataService({ ledger: initialLedger, app: initialApp = {}, store, onCommit }) {
     let ledger = initialLedger;
     let app = initialApp;
     let queue = Promise.resolve();
@@ -53,6 +53,7 @@
         try {
           const result = fn(ledger);
           await store.commit(ledger, app);
+          if (onCommit) { try { onCommit(); } catch (e) { /* un aviso no debe deshacer un guardado */ } }
           return { ok: true, result };
         } catch (err) {
           // Un fallo del núcleo no llega a guardar; un fallo de guardado se reporta tal cual.
@@ -196,6 +197,7 @@
           try {
             await store.replaceAll(newLedger, newApp);
             ledger = newLedger; app = newApp;
+            if (onCommit) { try { onCommit(); } catch (e) { /* ver run() */ } }
             return { ok: true, result: null };
           } catch (err) {
             return { ok: false, error: 'No se pudo guardar: ' + (err && err.message), code: err && err.code };

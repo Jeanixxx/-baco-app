@@ -105,9 +105,13 @@
         Ledger: window.AbacoCore.Ledger, migrate: window.AbacoMigrate.migrateLegacy, now: () => Date.now()
       });
       store = r.store;
-      data = window.AbacoData.createDataService({ ledger: r.ledger, app: r.app, store });
+      data = window.AbacoData.createDataService({
+        ledger: r.ledger, app: r.app, store,
+        onCommit: () => { if (window.AbacoShare) window.AbacoShare.publish(data.view()); } // copia para Aurora, solo si la persona la activó
+      });
       for (const k of APP_DATA_KEYS) if (r.app[k] !== undefined) state[k] = r.app[k];
       syncFinance();
+      if (window.AbacoShare) window.AbacoShare.publish(data.view());
       refreshUI();
       if (window.AbacoExtrasUI) window.AbacoExtrasUI.start();
       if (window.AbacoFocus) window.AbacoFocus.start();

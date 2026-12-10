@@ -203,6 +203,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private inner class AndroidBridge {
+        /* ---- copia de solo lectura para Aurora (se activa en Ajustes) ---- */
+        @JavascriptInterface
+        fun auroraShareEnabled(): Boolean = AuroraShare.isEnabled(this@MainActivity)
+
+        @JavascriptInterface
+        fun setAuroraShareEnabled(enabled: Boolean) = AuroraShare.setEnabled(this@MainActivity, enabled)
+
+        @JavascriptInterface
+        fun publishSnapshot(json: String) = AuroraShare.publish(this@MainActivity, json)
+
         /* ---- notificación rápida para anotar gastos ---- */
         @JavascriptInterface
         fun quickExpenseEnabled(): Boolean = QuickExpense.isEnabled(this@MainActivity)

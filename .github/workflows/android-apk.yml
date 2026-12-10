@@ -6,6 +6,7 @@ on:
       - main
       - agent/android-kotlin-wrapper
       - feature/android-updates-signing
+      - feature/aurora-share
   pull_request:
     branches:
       - main

@@ -70,3 +70,12 @@ El APK de prueba queda en `app/build/outputs/apk/debug/app-debug.apk`. El workfl
 - Viene activada. Se apaga y se enciende en Ajustes (`setQuickExpenseEnabled`). En Android 13 o superior la app pide el permiso de notificaciones una sola vez.
 - `BootReceiver` la vuelve a publicar después de reiniciar el teléfono.
 
+
+## Compartir con Aurora (solo lectura)
+
+Aurora es un asistente de voz aparte (`com.aurora`). Para que pueda responder «¿cuánto gasté en comida este mes?», Ábaco puede dejarle una **copia resumida** de solo lectura.
+
+- **Apagado por defecto.** Se activa en Ajustes → *Compartir con Aurora*. Al apagarlo se borra la copia.
+- `js/abaco-share.js` arma la copia después de cada guardado: totales, cuentas, tarjetas, presupuestos, deudas pendientes y los últimos 400 movimientos. **No incluye el PIN ni identificadores internos.** Se guarda en `AuroraShare.kt` (almacenamiento privado de Ábaco).
+- `AuroraProvider.kt` expone `content://mx.abaco.app.aurora/snapshot` y solo responde a `com.aurora`; cualquier otra app recibe una respuesta vacía. No permite escribir, borrar ni modificar nada.
+- Aurora no puede anotar ni cambiar movimientos en Ábaco por esta vía.
