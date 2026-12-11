@@ -2309,6 +2309,7 @@ function goPanel(name){if(name==='deudores'){name='prestamos';window.AbacoCalm&&
     inversion:{assetMove:true,cash:true},
     prestamo:{liability:true,cash:false},
     pago_prestamo:{liability:true,cash:true},
+    pago_tarjeta:{liability:true,cash:true},
     interes_prestamo:{expense:true,cash:true},
     msi:{liability:true,cash:false}
   };

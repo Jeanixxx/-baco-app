@@ -132,7 +132,7 @@
       const transactions = live.map((e) => ({
         id: 'hist:' + e.id, type: e.type, amount: pesos(positive(e)), direction: e.postings.some((p) => p.account === 'ext:income') ? 'in' : 'out',
         description: e.description, accountId: accountOf(e), refId: e.id, source: e.meta && e.meta.source || '',
-        user_id: app.user_id || null, created_at: e.at, meta: { ...(e.meta || {}), impact: {} }
+        user_id: app.user_id || null, created_at: e.at, meta: { ...(e.meta || {}), impact: e.type === 'gasto' && e.meta && e.meta.cardId ? { cash: false } : {} }   // con tarjeta: el efectivo sale al pagarla
       }));
 
       return {
@@ -180,6 +180,8 @@
       loan: (input) => run((l) => l.loan(input)),
       loanPayment: (input) => run((l) => l.loanPayment(input)),
       createCard: (input) => run((l) => l.createCard(input)),
+      cardCharge: (input) => run((l) => l.cardCharge(input)),
+      cardPayment: (input) => run((l) => l.cardPayment(input)),
       msiPurchase: (input) => run((l) => l.msiPurchase(input)),
       msiPay: (input) => run((l) => l.msiPayInstallment(input)),
       msiRevert: (input) => run((l) => l.msiRevertInstallment(input)),

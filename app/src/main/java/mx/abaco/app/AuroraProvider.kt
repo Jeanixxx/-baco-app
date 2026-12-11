@@ -23,7 +23,8 @@ class AuroraProvider : ContentProvider() {
         val c = MatrixCursor(arrayOf("enabled", "updated_at", "json"))
         val ctx = context ?: return c
         if (uri.lastPathSegment != "snapshot" || !AuroraShare.isTrustedCaller(ctx, callingPackage)) {
-            if (callingPackage == AuroraShare.READER_PACKAGE) c.addRow(arrayOf(0, 0L, ""))  // Aurora: «está apagado»
+            // a Aurora se le dice la causa: 0 = apagado, 2 = activado pero con otra firma
+            if (callingPackage == AuroraShare.READER_PACKAGE) c.addRow(arrayOf(if (AuroraShare.signatureChanged(ctx)) 2 else 0, 0L, ""))
             return c
         }
         c.addRow(arrayOf(if (AuroraShare.isEnabled(ctx)) 1 else 0, AuroraShare.updatedAt(ctx), AuroraShare.snapshot(ctx)))

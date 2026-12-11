@@ -11,6 +11,15 @@
 
   const MAX_MOVEMENTS = 400;
 
+  /* La siguiente cuota sin pagar de cada compra a meses (la única fecha de pago que Ábaco conoce). */
+  function upcoming(v, now) {
+    const card = new Map((v.cards || []).map((c) => [c.id, c.name]));
+    return (v.msiPlans || []).map((p) => {
+      const next = (p.installments || []).filter((i) => !i.paid).sort((a, b) => a.due - b.due)[0];
+      return next ? { concept: p.concept, card: card.get(p.cardId) || '', amount: next.amount, due: next.due } : null;
+    }).filter((x) => x && x.due >= now - 31 * 86400000).sort((a, b) => a.due - b.due).slice(0, 8);
+  }
+
   /* Arma la copia a partir de la vista de AbacoData (en pesos). Pura: sin DOM ni Android. */
   function buildSnapshot(view, now, { maxMovements = MAX_MOVEMENTS, categories = null } = {}) {
     const v = view || {};
@@ -39,7 +48,8 @@
       movements,
       // para que Aurora pregunte con tus categorías reales y sepa que esta versión de Ábaco acepta anotaciones
       categories: (categories || []).map((c) => (typeof c === 'string' ? c : c && c.name)).filter(Boolean),
-      accepts: ['gasto', 'ingreso', 'deshacer']
+      upcoming: upcoming(v, now),
+      accepts: ['gasto', 'ingreso', 'deshacer', 'tarjeta', 'pago_tarjeta', 'traspaso']
     };
   }
 

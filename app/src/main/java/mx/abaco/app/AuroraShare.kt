@@ -40,6 +40,12 @@ internal object AuroraShare {
         e.apply()
     }
 
+    /** Activado, pero la Aurora instalada tiene otra firma que la autorizada: hay que apagar y encender el permiso. */
+    fun signatureChanged(c: Context): Boolean {
+        val pinned = prefs(c).getString(KEY_PIN, null) ?: return false
+        return isEnabled(c) && certOf(c, READER_PACKAGE).let { it != null && it != pinned }
+    }
+
     /** ¿Quien llama es la Aurora que se autorizó? (nombre de paquete + misma firma) */
     fun isTrustedCaller(c: Context, pkg: String?): Boolean {
         if (pkg != READER_PACKAGE || !isEnabled(c)) return false

@@ -394,6 +394,33 @@
       return -this.balance(card.accountId);
     }
 
+    /* Compra de una sola exhibición con la tarjeta: sube la deuda y cuenta como gasto del periodo. */
+    cardCharge({ cardId, amount, description = 'Gasto', category = 'general', source = 'gasto', at = null } = {}) {
+      const card = this._card(cardId);
+      const c = toCents(amount);
+      return this.post('gasto', description, [
+        { account: card.accountId, amount: -c },
+        { account: EXT.EXPENSE, amount: c }
+      ], { category, source, cardId }, at);
+    }
+
+    /* Pago de la tarjeta desde una cuenta. No es gasto (ya se contó al comprar). Las cuotas a meses se pagan aparte. */
+    cardPayment({ cardId, accountId, amount } = {}) {
+      const card = this._card(cardId);
+      const c = toCents(amount);
+      const acc = this._liquidOrFirst(accountId);
+      const inMonths = [...this.msiPlans.values()].filter((p) => p.cardId === cardId)
+        .reduce((s, p) => s + p.installments.filter((i) => !i.paid).reduce((x, i) => x + i.amount, 0), 0);
+      const owed = Math.max(0, this.cardDebt(cardId) - inMonths);
+      if (c > owed) {
+        throw new CoreError('OVERPAY', 'En ' + card.name + ' solo debes $' + this.pesos(owed).toFixed(2) + ' fuera de las compras a meses; esas se pagan por cuota en Ábaco.');
+      }
+      return this.post('pago_tarjeta', 'Pago de tarjeta: ' + card.name, [
+        { account: acc.id, amount: -c },
+        { account: card.accountId, amount: c }
+      ], { cardId });
+    }
+
     /* Compra a meses. Las cuotas ya pagadas antes (paidBefore) no generan movimientos. */
     msiPurchase({ cardId, concept = 'Compra MSI', total, months, paidBefore = 0, paidNumbers = [], purchaseDate } = {}) {
       const card = this._card(cardId);

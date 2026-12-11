@@ -56,6 +56,17 @@
     return hit ? hit.id : 'general';
   }
 
+  /* Elige una tarjeta de crédito por nombre (mismas reglas que las cuentas). */
+  function pickCard(view, name) {
+    const cards = (view && view.cards) || [];
+    const words = norm(name).split(/\s+/).filter(Boolean);
+    const hits = words.length
+      ? cards.filter((c) => { const n = norm(c.name).split(/[^a-z0-9]+/); return words.every((w) => n.some((x) => x.startsWith(w))); })
+      : cards;
+    if (hits.length === 1) return { card: hits[0] };
+    return { error: cards.length ? 'No sé qué tarjeta. Opciones: ' + cards.map((c) => c.name).join(', ') + '.' : 'Ábaco no tiene tarjetas.' };
+  }
+
   function balanceOf(view, accountId) {
     const a = ((view && view.accounts) || []).find((x) => x.id === accountId);
     return a ? a.balance : null;
@@ -76,13 +87,41 @@
         return { ok: true, message: 'Listo, lo quité de Ábaco.' };
       }
       if (req.action !== 'add') return { ok: false, error: 'Ábaco no sabe hacer «' + req.action + '».' };
-      const kind = req.kind === 'ingreso' ? 'ingreso' : req.kind === 'gasto' ? 'gasto' : null;
+      const kind = ['gasto', 'ingreso', 'pago_tarjeta', 'traspaso'].includes(req.kind) ? req.kind : null;
       if (!kind) return { ok: false, error: 'Solo puedo anotar gastos o ingresos.' };
       const amount = Math.round(Number(req.amount) * 100) / 100;
       if (!isFinite(amount) || amount <= 0) return { ok: false, error: 'El monto no es válido.' };
       if (amount > MAX_AMOUNT) return { ok: false, error: 'Ese monto es demasiado grande; anótalo a mano si es correcto.' };
+      const done = (r, message, extra) => {
+        if (!r.ok) return { ok: false, error: r.error };
+        const entryId = (r.result && (r.result.id || (r.result.entry && r.result.entry.id))) || null;
+        return Object.assign({ ok: true, entryId, message }, extra);
+      };
+      // una compra puede cargarse a una tarjeta de crédito: si el nombre no es de una cuenta, se busca entre las tarjetas
+      const asCard = kind === 'gasto' && norm(req.account) && pickAccount(data.view(), req.account).code === 'ACCOUNT_UNKNOWN'
+        ? pickCard(data.view(), req.account) : null;
+      if (asCard && asCard.card) {
+        const r = await data.cardCharge({
+          cardId: asCard.card.id, amount, source: 'aurora', category: pickCategory(categories, req.category),
+          description: String(req.description || '').trim().slice(0, 120) || 'Gasto'
+        });
+        const debt = ((data.view().cards || []).find((c) => c.id === asCard.card.id) || {}).balance;
+        return done(r, 'Anotado en Ábaco. Ahora debes ' + money(debt) + ' en ' + asCard.card.name + '.', { account: asCard.card.name });
+      }
       const pick = pickAccount(data.view(), req.account);
       if (pick.error) return { ok: false, error: pick.error, code: pick.code };
+      if (kind === 'pago_tarjeta') {
+        const target = pickCard(data.view(), req.card);
+        if (target.error) return { ok: false, error: target.error };
+        const r = await data.cardPayment({ cardId: target.card.id, accountId: pick.account.id, amount });
+        return done(r, 'Pago anotado. Te quedan ' + money(balanceOf(data.view(), pick.account.id)) + ' en ' + pick.account.name + '.', { account: pick.account.name });
+      }
+      if (kind === 'traspaso') {
+        const to = pickAccount(data.view(), req.to);
+        if (to.error) return { ok: false, error: to.error, code: to.code };
+        const r = await data.transfer({ fromId: pick.account.id, toId: to.account.id, amount });
+        return done(r, 'Traspaso anotado. Quedan ' + money(balanceOf(data.view(), pick.account.id)) + ' en ' + pick.account.name + '.', { account: pick.account.name });
+      }
       const description = String(req.description || '').trim().slice(0, 120) || (kind === 'gasto' ? 'Gasto' : 'Ingreso');
       const r = kind === 'gasto'
         ? await data.expense({ amount, description, category: pickCategory(categories, req.category), accountId: pick.account.id, source: 'aurora' })
