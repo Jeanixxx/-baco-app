@@ -63,7 +63,14 @@ jobs:
           "$DIR/bin/gradle" --version
 
       - name: Build debug APK with increasing version
-        run: gradle --no-daemon :app:assembleDebug -PVERSION_CODE=${{ github.run_number }} -PVERSION_NAME=1.0.${{ github.run_number }}
+        shell: bash
+        # Si falla, el motivo se publica como anotación: se ve en la página sin abrir los registros.
+        run: |
+          set -o pipefail
+          if ! gradle --no-daemon :app:assembleDebug -PVERSION_CODE=${{ github.run_number }} -PVERSION_NAME=1.0.${{ github.run_number }} 2>&1 | tee build.log; then
+            grep -E -A4 '^e: |What went wrong|error:' build.log | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
 
       - name: Publish debug APK
         uses: actions/upload-artifact@v4
