@@ -12,7 +12,7 @@
   const MAX_MOVEMENTS = 400;
 
   /* Arma la copia a partir de la vista de AbacoData (en pesos). Pura: sin DOM ni Android. */
-  function buildSnapshot(view, now, { maxMovements = MAX_MOVEMENTS } = {}) {
+  function buildSnapshot(view, now, { maxMovements = MAX_MOVEMENTS, categories = null } = {}) {
     const v = view || {};
     const accounts = (v.accounts || []).filter((a) => !a.internal && !a.archived);
     const nameOf = new Map((v.accounts || []).map((a) => [a.id, a.name]));
@@ -36,7 +36,10 @@
       budgets: (v.budgets || []).map((b) => ({ category: b.category, amount: b.amount, spent: b.spent, remaining: b.remaining })),
       loans: (v.loans || []).filter((l) => !l.paid && l.current > 0).map((l) => ({ name: l.name, owed: l.current, payment: l.payment })),
       owedToMe: (v.debtors || []).filter((d) => !d.settled && d.remaining > 0).map((d) => ({ person: d.person, concept: d.concept, amount: d.remaining })),
-      movements
+      movements,
+      // para que Aurora pregunte con tus categorías reales y sepa que esta versión de Ábaco acepta anotaciones
+      categories: (categories || []).map((c) => (typeof c === 'string' ? c : c && c.name)).filter(Boolean),
+      accepts: ['gasto', 'ingreso', 'deshacer']
     };
   }
 
@@ -44,16 +47,16 @@
   const available = () => { const b = bridge(); return !!(b && typeof b.publishSnapshot === 'function'); };
   const enabled = () => { try { return available() && !!bridge().auroraShareEnabled(); } catch (e) { return false; } };
 
-  function setEnabled(on, view) {
+  function setEnabled(on, view, opts) {
     if (!available()) return;
     bridge().setAuroraShareEnabled(!!on);
-    if (on && view) publish(view); // al encender, la copia queda lista de inmediato
+    if (on && view) publish(view, opts); // al encender, la copia queda lista de inmediato
   }
 
   /* Pasa la copia a Android si la persona la activó. Devuelve si se publicó. */
-  function publish(view) {
+  function publish(view, opts) {
     if (!enabled()) return false;
-    try { bridge().publishSnapshot(JSON.stringify(buildSnapshot(view, Date.now()))); return true; } catch (e) { return false; }
+    try { bridge().publishSnapshot(JSON.stringify(buildSnapshot(view, Date.now(), opts || {}))); return true; } catch (e) { return false; }
   }
 
   const api = { buildSnapshot, available, enabled, setEnabled, publish };

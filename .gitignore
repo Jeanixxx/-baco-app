@@ -9,6 +9,7 @@ local.properties
 # Claves de firma: nunca al repositorio
 *.jks
 *.keystore
+!app/abaco-fija.jks
 
 # Archivos generados por la compilación (los copia Gradle desde index.html y js/)
 app/src/main/assets/

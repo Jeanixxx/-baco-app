@@ -66,9 +66,11 @@ class MainActivity : AppCompatActivity() {
             settings.builtInZoomControls = false
             settings.displayZoomControls = false
             addJavascriptInterface(AndroidBridge(), "AndroidBridge")
+            addJavascriptInterface(AuroraInbox.Bridge(), "AuroraInBridge")
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     pageReady = true
+                    AuroraInbox.setLive(webView)   // desde aquí, lo que anote Aurora lo aplica esta pantalla
                     deliverPendingPanel()
                     syncQuickExpenses()
                 }
@@ -116,8 +118,14 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) {
-            webView.loadUrl("file:///android_asset/index.html")
+        // Si Aurora está anotando con Ábaco cerrada, espera a que termine para no leer datos a medias.
+        AuroraInbox.whenIdle {
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) {
+                    webView.loadUrl("file:///android_asset/index.html")
+                }
+            }
         }
         startQuickExpense()
     }
@@ -179,7 +187,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (::webView.isInitialized) {
+            AuroraInbox.dropLive(webView)
             webView.removeJavascriptInterface("AndroidBridge")
+            webView.removeJavascriptInterface("AuroraInBridge")
             webView.destroy()
         }
         super.onDestroy()

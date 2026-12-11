@@ -16,37 +16,21 @@ La app Android usa un WebView local. La interfaz está separada en `index.html`,
 
 - No cambiar `applicationId = "mx.abaco.app"`: Android usa este identificador para reconocer que se trata de la misma app.
 - El workflow asigna automáticamente `versionCode` creciente y una etiqueta como `1.0.15`, basada en el número de ejecución de GitHub Actions.
-- El artefacto `abaco-android-debug-apk` es solo para pruebas. No usarlo como APK de actualización estable: la firma de depuración no es una identidad de firma persistente garantizada entre ejecuciones.
-- Para obtener `abaco-android-release-apk`, hay que configurar una clave privada persistente con los secretos de GitHub que se indican abajo. Esa misma clave debe conservarse para cada versión futura. No subir el archivo de clave al repositorio ni compartirlo.
+- **Firma fija en el repo:** el APK se firma con `app/abaco-fija.jks` (contraseñas en `app/build.gradle.kts`). Así cada APK nuevo se instala **encima** del anterior sin perder datos.
+  - Es una decisión de comodidad: el repo es público, así que la clave no es secreta. Instala Ábaco solo desde el **enlace fijo** de este repo (`releases/download/ultima/abaco.apk`) o con `actualizar.ps1 -ConAbaco` del repo de Aurora; nunca desde otra fuente.
+  - Si algún día quieres una clave privada, sigue usándose la opción con secretos de GitHub (`ABACO_RELEASE_*`), que genera `abaco-android-release-apk`.
+- Enlace fijo, siempre la última compilación: `https://github.com/jeanixxx/-baco-app/releases/download/ultima/abaco.apk`.
 
-### Configurar una clave de firma (solo una vez, en Windows)
+### Pasar a la firma fija (una sola vez)
 
-1. En la PC, abre PowerShell en una carpeta privada donde guardarás la clave. Comprueba que JDK 17 esté instalado con `keytool -help`.
-2. Crea la clave. El comando pedirá una contraseña y datos del certificado; guarda la contraseña en un gestor seguro:
+Las versiones anteriores tienen otra firma y Android no deja reemplazarlas. Una única vez:
 
-   ```powershell
-   keytool -genkeypair -v -keystore abaco-release-key.jks -alias abaco -keyalg RSA -keysize 2048 -validity 10000
-   ```
+1. En Ábaco: **Ajustes → Exportar copia** (respaldo JSON). Guárdalo fuera de la app (Drive, correo…).
+2. Desinstala Ábaco (**esto borra sus datos locales**; por eso el paso 1).
+3. Instala `abaco.apk` del enlace fijo.
+4. **Ajustes → Importar copia** con el respaldo y vuelve a activar *Compartir con Aurora*.
 
-3. No subas `abaco-release-key.jks` a GitHub ni la incluyas en el código. Guarda una copia segura de la clave y de sus contraseñas: si se pierde, no podrás firmar actualizaciones compatibles con esa identidad.
-4. Convierte la clave a Base64 para guardarla como secreto de GitHub (esto copia el texto codificado al portapapeles):
-
-   ```powershell
-   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\abaco-release-key.jks")) | Set-Clipboard
-   ```
-
-5. Abre el repositorio en GitHub: **Settings → Secrets and variables → Actions → New repository secret**. Crea estos cuatro secretos:
-
-   - `ABACO_RELEASE_KEYSTORE_BASE64`: pega el contenido Base64 del portapapeles.
-   - `ABACO_RELEASE_STORE_PASSWORD`: contraseña del almacén de claves.
-   - `ABACO_RELEASE_KEY_ALIAS`: escribe `abaco`.
-   - `ABACO_RELEASE_KEY_PASSWORD`: contraseña de la clave para el alias `abaco` (puede ser la misma si así la configuraste).
-
-6. Ejecuta el workflow desde **Actions → Build Android APK → Run workflow**. Si los secretos están completos, la ejecución producirá tanto el APK de prueba como el artefacto `abaco-android-release-apk`. En adelante, usa siempre el APK de release para actualizar el instalado.
-
-### Primera instalación con la firma persistente
-
-Las versiones de prueba creadas antes de configurar esta clave pueden estar firmadas con una clave de depuración distinta. Android no permite reemplazarlas con una firma diferente. Como se ha elegido comenzar con una instalación nueva, desinstala una sola vez la versión de prueba anterior, instala el APK de release y después instala cada nueva versión encima de la anterior. **Desinstalar borra los datos privados locales de Ábaco**, así que exporta un respaldo JSON antes de hacerlo si necesitas conservar información.
+Desde ahí, cada actualización se instala encima.
 
 ## Compilar manualmente
 
@@ -71,11 +55,18 @@ El APK de prueba queda en `app/build/outputs/apk/debug/app-debug.apk`. El workfl
 - `BootReceiver` la vuelve a publicar después de reiniciar el teléfono.
 
 
-## Compartir con Aurora (solo lectura)
+## Compartir con Aurora
 
-Aurora es un asistente de voz aparte (`com.aurora`). Para que pueda responder «¿cuánto gasté en comida este mes?», Ábaco puede dejarle una **copia resumida** de solo lectura.
+Aurora es un asistente de voz aparte (`com.aurora`). Ábaco le deja **leer** una copia resumida y, desde la 0.16, **anotar gastos e ingresos** y **deshacer lo último que anotó**.
 
-- **Apagado por defecto.** Se activa en Ajustes → *Compartir con Aurora*. Al apagarlo se borra la copia.
-- `js/abaco-share.js` arma la copia después de cada guardado: totales, cuentas, tarjetas, presupuestos, deudas pendientes y los últimos 400 movimientos. **No incluye el PIN ni identificadores internos.** Se guarda en `AuroraShare.kt` (almacenamiento privado de Ábaco).
-- `AuroraProvider.kt` expone `content://mx.abaco.app.aurora/snapshot` y solo responde a `com.aurora`; cualquier otra app recibe una respuesta vacía. No permite escribir, borrar ni modificar nada.
-- Aurora no puede anotar ni cambiar movimientos en Ábaco por esta vía.
+- **Apagado por defecto.** Se activa en Ajustes → *Compartir con Aurora*. Al apagarlo se borra la copia y Aurora ya no puede anotar.
+- **Solo Aurora:** al activarlo, Ábaco guarda la huella de la firma de la Aurora instalada. Otra app con el mismo nombre de paquete pero otra firma es rechazada. Si reinstalas Aurora con otra firma, vuelve a activar el permiso.
+- `js/abaco-share.js` arma la copia después de cada guardado: totales, cuentas, tarjetas, presupuestos, deudas pendientes, categorías y los últimos 400 movimientos. **No incluye el PIN ni identificadores internos.**
+- `AuroraProvider.kt`:
+  - `query(content://mx.abaco.app.aurora/snapshot)`: la copia.
+  - `call("add", idPeticion, {json})`: gasto o ingreso (`kind`, `amount`, `description`, `category`, `account`). Si falta o es ambigua la cuenta, responde qué opciones hay y **no anota**.
+  - `call("undo", idPeticion, {})`: quita solo el último movimiento que **Aurora** anotó (nunca uno tuyo).
+  - El mismo `idPeticion` dos veces no anota dos veces.
+- **Un solo escritor** (`AuroraInbox.kt`): Ábaco guarda todo su estado en cada cambio, así que si está abierta lo aplica la pantalla que ves; si está cerrada se abre una página invisible (`aurora-in.html`) con la misma base, se aplica y se cierra. Mientras tanto la app espera para no leer datos a medias.
+- Aurora solo llama a esto después de que tú dijiste «sí» a su propuesta («¿Anoto gasto de $50 en comida desde Nómina?»).
+- Los movimientos de Aurora quedan con origen `aurora`. Puedes borrarlos o editarlos en Ábaco como cualquier otro.

@@ -29,6 +29,16 @@ android {
     }
 
     signingConfigs {
+        // Firma FIJA guardada en el repo (decisión de la dueña/dueño: comodidad sobre secreto).
+        // Sirve para que cada APK nuevo ACTUALICE al anterior sin desinstalar ni perder datos.
+        // OJO: el repo es público; cualquiera podría firmar un APK "Ábaco" con esta clave, así que
+        // instala Ábaco solo desde este repo (el enlace fijo de releases) o el script actualizar.ps1.
+        create("fija") {
+            storeFile = rootProject.file("app/abaco-fija.jks")
+            storePassword = "abaco-publica"
+            keyAlias = "abaco"
+            keyPassword = "abaco-publica"
+        }
         create("release") {
             val keystorePath = System.getenv("ABACO_RELEASE_KEYSTORE_PATH")
             if (!keystorePath.isNullOrBlank()) {
@@ -41,6 +51,9 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("fija")
+        }
         getByName("release") {
             isMinifyEnabled = false
             // Solo se firma con la clave persistente configurada como secreto en GitHub.
@@ -69,6 +82,7 @@ dependencies {
 // Fuentes web separadas: se copian juntas para mantener rutas relativas en WebView.
 tasks.register<Copy>("copyAbacoWebAssets") {
     from(rootProject.file("index.html"))
+    from(rootProject.file("aurora-in.html"))   // página invisible para lo que Aurora anota con la app cerrada
     from(rootProject.file("styles.css"))
     from(rootProject.file("js")) { into("js") }
     from(rootProject.file("fonts")) { into("fonts") }

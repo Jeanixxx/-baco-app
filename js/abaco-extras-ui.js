@@ -536,7 +536,8 @@
       }
       case 'aurora-set': {
         const next = v === '1';
-        window.AbacoShare.setEnabled(next, window.AbacoApp && window.AbacoApp.data() ? window.AbacoApp.data().view() : null);
+        window.AbacoShare.setEnabled(next, window.AbacoApp && window.AbacoApp.data() ? window.AbacoApp.data().view() : null,
+          { categories: typeof state === 'object' ? state.categories : null });
         toast(next ? 'Listo: Aurora ya puede consultar tus movimientos' : 'Aurora ya no ve tus movimientos');
         setTimeout(() => render('config'), 200);
         break;

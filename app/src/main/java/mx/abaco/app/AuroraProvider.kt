@@ -5,11 +5,16 @@ import android.content.ContentValues
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Bundle
+import org.json.JSONObject
 
 /**
- * Ventanilla de solo lectura: content://mx.abaco.app.aurora/snapshot.
- * Solo atiende a Aurora (com.aurora) y solo si la persona activó «Compartir con Aurora».
- * Cualquier otra app, o Aurora con el permiso apagado, recibe una respuesta vacía.
+ * Ventanilla para Aurora en content://mx.abaco.app.aurora:
+ *  - query(".../snapshot"): copia resumida de tus movimientos (lectura).
+ *  - call("add" | "undo", idPeticion, extras{"json"}): anota un gasto/ingreso o deshace lo último
+ *    que anotó Aurora (ver [AuroraInbox]). Aurora solo lo manda después de que dijiste «sí».
+ * Solo atiende a Aurora (paquete com.aurora con la firma que había al activar el permiso) y solo si
+ * la persona activó «Compartir con Aurora». Cualquier otra app recibe una respuesta vacía o un error.
  */
 class AuroraProvider : ContentProvider() {
     override fun onCreate() = true
@@ -17,10 +22,32 @@ class AuroraProvider : ContentProvider() {
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor {
         val c = MatrixCursor(arrayOf("enabled", "updated_at", "json"))
         val ctx = context ?: return c
-        if (callingPackage != AuroraShare.READER_PACKAGE || uri.lastPathSegment != "snapshot") return c
+        if (uri.lastPathSegment != "snapshot" || !AuroraShare.isTrustedCaller(ctx, callingPackage)) {
+            if (callingPackage == AuroraShare.READER_PACKAGE) c.addRow(arrayOf(0, 0L, ""))  // Aurora: «está apagado»
+            return c
+        }
         c.addRow(arrayOf(if (AuroraShare.isEnabled(ctx)) 1 else 0, AuroraShare.updatedAt(ctx), AuroraShare.snapshot(ctx)))
         return c
     }
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        val out = Bundle()
+        val ctx = context ?: return out.apply { putString("result", fail("Ábaco no está disponible.")) }
+        if (!AuroraShare.isTrustedCaller(ctx, callingPackage)) {
+            return out.apply { putString("result", fail("Activa «Compartir con Aurora» en los Ajustes de Ábaco.")) }
+        }
+        val req = runCatching { JSONObject(extras?.getString("json") ?: "{}") }.getOrNull()
+            ?: return out.apply { putString("result", fail("Petición ilegible.")) }
+        when (method) {
+            "add" -> req.put("action", "add")
+            "undo" -> req.put("action", "undo").remove("entryId")   // solo lo último que anotó Aurora
+            else -> return out.apply { putString("result", fail("No sé hacer «$method».")) }
+        }
+        out.putString("result", AuroraInbox.handle(ctx, arg.orEmpty(), req))
+        return out
+    }
+
+    private fun fail(msg: String) = JSONObject().put("ok", false).put("error", msg).toString()
 
     override fun getType(uri: Uri): String = "vnd.android.cursor.item/vnd.mx.abaco.app.snapshot"
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
