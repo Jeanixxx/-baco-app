@@ -92,7 +92,8 @@ internal object AuroraInbox {
         return if (answered) box[0] ?: err("Ábaco no respondió.")
         // Honesto: pudo haber quedado guardado justo después del límite.
         else JSONObject().put("ok", false).put("unknown", true)
-            .put("error", "Ábaco tardó demasiado y no sé si quedó anotado. Revísalo al abrir Ábaco.").toString()
+            // se dice en qué estado estaba: es lo que hace falta para saber por qué no contestó
+            .put("error", "Ábaco tardó demasiado (estaba ${if (view == null) "cerrada" else "abierta detrás"}) y no sé si quedó anotado. Revísalo al abrir Ábaco.").toString()
     }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
