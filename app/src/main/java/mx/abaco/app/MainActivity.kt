@@ -285,6 +285,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun autoBackup(filename: String, json: String): Boolean = AutoBackup.write(this@MainActivity, filename, json)
+
+        @JavascriptInterface
         fun shareBackup(filename: String, json: String) {
             Thread {
                 try {

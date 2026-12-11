@@ -117,6 +117,12 @@
       if (window.AbacoFocus) window.AbacoFocus.start();
       if (r.status === 'migrated') toast('Tus datos se actualizaron a la nueva versión de Ábaco');
       readyResolve(true);
+      // después de que cargue todo (este script va antes en la página), y sin que un fallo afecte el arranque
+      setTimeout(() => {
+        try {
+          if (window.AbacoAutoBackup && window.AbacoAutoBackup.run({ native: window.AndroidBridge, current: data.current, store, storage: window.localStorage })) updateBackupStatusLabel();
+        } catch (e) { console.warn('autoBackup', e); }
+      }, 4000);
     } catch (err) {
       console.error(err);
       toast('No se pudieron abrir tus datos: ' + (err && err.message ? err.message : 'error desconocido'));
