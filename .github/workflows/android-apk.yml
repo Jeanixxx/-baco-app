@@ -7,6 +7,7 @@ on:
       - agent/android-kotlin-wrapper
       - feature/android-updates-signing
       - feature/aurora-share
+      - 'actualizacion-**'   # solo compila: no toca el enlace fijo (ver «Publicar en el enlace fijo»)
   pull_request:
     branches:
       - main
@@ -82,7 +83,8 @@ jobs:
 
       # Enlace fijo: https://github.com/<repo>/releases/download/ultima/abaco.apk (firma fija: actualiza sin desinstalar)
       - name: Publicar en el enlace fijo
-        if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+        # Las ramas actualizacion-* son de prueba: compilan, pero nunca reemplazan el APK que Jean instala.
+        if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !startsWith(github.ref_name, 'actualizacion-') }}
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
