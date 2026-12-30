@@ -1,6 +1,6 @@
 # Ábaco para Android (Kotlin)
 
-La app Android usa un WebView local. La interfaz está separada en `index.html`, `styles.css`, `js/boot.js`, `js/abaco-sky.js`, `js/abaco-extras.js`, `js/abaco-core.js`, `js/abaco-migrate.js`, `js/abaco-store.js`, `js/abaco-data.js`, `js/abaco-simulate.js`, `js/abaco-app.js`, `js/abaco-dialog.js`, `js/app.js`, `js/abaco-simulator-ui.js`, `js/abaco-delegate.js`, `js/abaco-shell.js`, `js/abaco-calm.js`, `js/abaco-tour.js`, `js/abaco-quick.js`, `js/abaco-extras-ui.js` y `js/security.js`. Gradle copia estos archivos al directorio de assets en cada build; las rutas relativas se mantienen y el HTML antiguo `Abaco_Gestor_Finanzas.html` redirige a `index.html`.
+La app Android usa un WebView local. La interfaz está separada en `index.html`, `styles.css`, `js/boot.js`, `js/abaco-sky.js`, `js/abaco-extras.js`, `js/abaco-finance.js`, `js/abaco-core.js`, `js/abaco-migrate.js`, `js/abaco-store.js`, `js/abaco-data.js`, `js/abaco-simulate.js`, `js/abaco-app.js`, `js/abaco-dialog.js`, `js/app.js`, `js/abaco-simulator-ui.js`, `js/abaco-delegate.js`, `js/abaco-shell.js`, `js/abaco-calm.js`, `js/abaco-tour.js`, `js/abaco-quick.js`, `js/abaco-extras-ui.js` y `js/security.js`. Gradle copia estos archivos al directorio de assets en cada build; las rutas relativas se mantienen y el HTML antiguo `Abaco_Gestor_Finanzas.html` redirige a `index.html`.
 
 ## Funciones Android
 
@@ -40,7 +40,7 @@ Requisitos: JDK 17, Android SDK con la plataforma 35 y Gradle 8.10.2. Desde la r
 gradle --no-daemon :app:assembleDebug
 ```
 
-El APK de prueba queda en `app/build/outputs/apk/debug/app-debug.apk`. El workflow de GitHub Actions compila en cada push a las ramas configuradas, en cada pull request a `main` y manualmente desde Actions.
+El APK de prueba queda en `app/build/outputs/apk/debug/app-debug.apk`. El workflow de GitHub Actions compila en cada push a las ramas configuradas (las `actualizacion-*` solo compilan: no reemplazan el enlace fijo), en cada pull request a `main` y manualmente desde Actions.
 
 ## Notificación rápida para anotar (gastos, ingresos, deudas, recordatorios)
 
@@ -57,7 +57,7 @@ El APK de prueba queda en `app/build/outputs/apk/debug/app-debug.apk`. El workfl
 
 ## Compartir con Aurora
 
-Aurora es un asistente de voz aparte (`com.aurora`). Ábaco le deja **leer** una copia resumida y, desde la 0.16, **anotar gastos e ingresos** y **deshacer lo último que anotó**.
+Aurora es un asistente de voz aparte (`com.aurora`). Ábaco le deja **leer** una copia resumida y, desde el contrato v2, **usar sus funciones** (suscripciones, deudas, sobres, metas, movimientos…) y **deshacer** lo que hizo. Todo el detalle está en [docs/aurora.md](docs/aurora.md); aquí, lo de Android.
 
 - **Apagado por defecto.** Se activa en Ajustes → *Compartir con Aurora*. Al apagarlo se borra la copia y Aurora ya no puede anotar.
 - **Solo Aurora:** al activarlo, Ábaco guarda la huella de la firma de la Aurora instalada. Otra app con el mismo nombre de paquete pero otra firma es rechazada. Si reinstalas Aurora con otra firma, vuelve a activar el permiso.
@@ -67,6 +67,7 @@ Aurora es un asistente de voz aparte (`com.aurora`). Ábaco le deja **leer** una
   - `call("add", idPeticion, {json})`: gasto o ingreso (`kind`, `amount`, `description`, `category`, `account`). Si falta o es ambigua la cuenta, responde qué opciones hay y **no anota**.
   - `call("undo", idPeticion, {})`: quita solo el último movimiento que **Aurora** anotó (nunca uno tuyo).
   - El mismo `idPeticion` dos veces no anota dos veces.
+  - `call("tools")`: el catálogo de herramientas, desde `aurora-tools.json` (sin abrir la app). `call("run", idOrden, {json})`: usa una.
 - **Un solo escritor** (`AuroraInbox.kt`): Ábaco guarda todo su estado en cada cambio, así que si está abierta lo aplica la pantalla que ves; si está cerrada se abre una página invisible (`aurora-in.html`) con la misma base, se aplica y se cierra. Mientras tanto la app espera para no leer datos a medias.
-- Aurora solo llama a esto después de que tú dijiste «sí» a su propuesta («¿Anoto gasto de $50 en comida desde Nómina?»).
+- Agregar o cambiar algo se hace de una vez y se puede deshacer; borrar siempre pide tu «sí» antes.
 - Los movimientos de Aurora quedan con origen `aurora`. Puedes borrarlos o editarlos en Ábaco como cualquier otro.

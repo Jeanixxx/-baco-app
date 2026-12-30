@@ -15,6 +15,8 @@ Aplicación web para llevar cuentas, gastos, ingresos, préstamos, tarjetas (con
 | `js/abaco-dialog.js` | Diálogos de confirmación y de datos con campos de texto, lista y área de texto (reemplazan `confirm()` y `prompt()`). |
 | `js/abaco-sky.js` | Cielo del día: paleta por hora, sol y luna que cruzan la pantalla, tema claro/oscuro automático. Parte pura probada en Node. |
 | `js/abaco-extras.js` | Lógica pura de convivencia: equivalencias, pausa, decisiones, pactos, cartas, préstamos entre sobres, preguntas, medidas, silencio y brújula. |
+| `js/abaco-finance.js` | Fechas de pago, próximos cobros, colchón, ahorro por pago, dinero para gastar y dinero libre. Sin pantalla. |
+| `js/abaco-aurora-tools.js` | Herramientas de Aurora: catálogo, ejecución todo o nada y deshacer ([docs/aurora.md](docs/aurora.md)). `aurora-tools.json` es el catálogo que entrega Android. |
 | `js/abaco-shell.js` | Estructura del rediseño: cabecera de título grande (se compacta al desplazar), formularios como hojas inferiores, ayuda desde el menú. |
 | `js/abaco-calm.js` | Modo calmado: Inicio «Hoy, solo tres cosas», Registrar en dos pasos, Sobres y Tarjetas con hoja de detalle, menú con lo que más usas. |
 | `js/abaco-tour.js` | Tour de bienvenida que se puede saltar: enseña Hoy y Registrar y recoge saldos, día de pago, sobres y un pago fijo. |
@@ -30,7 +32,7 @@ Aplicación web para llevar cuentas, gastos, ingresos, préstamos, tarjetas (con
 | `js/security.js` | Bloqueo opcional con PIN o patrón (solo barrera de acceso local). |
 | `js/boot.js` | Arranque mínimo del registro. |
 
-Orden de carga en `index.html`: `boot`, `abaco-sky`, `abaco-extras`, `abaco-core`, `abaco-migrate`, `abaco-store`, `abaco-data`, `abaco-simulate`, `abaco-dialog`, `abaco-app`, `app`, `abaco-simulator-ui`, `abaco-delegate`, `abaco-shell`, `abaco-calm`, `abaco-tour`, `abaco-quick`, `abaco-extras-ui`, `security`. La tipografía Inter viene en `fonts/` para funcionar sin internet.
+Orden de carga en `index.html`: `boot`, `abaco-sky`, `abaco-extras`, `abaco-finance`, `abaco-core`, `abaco-migrate`, `abaco-store`, `abaco-data`, `abaco-simulate`, `abaco-dialog`, `abaco-app`, `app`, `abaco-simulator-ui`, `abaco-delegate`, `abaco-shell`, `abaco-calm`, `abaco-tour`, `abaco-quick`, `abaco-extras-ui`, `security`. La tipografía Inter viene en `fonts/` para funcionar sin internet.
 
 ## Diseño: ciclo del día y convivencia
 
@@ -44,6 +46,7 @@ Orden de carga en `index.html`: `boot`, `abaco-sky`, `abaco-extras`, `abaco-core
   - *Cartas*: al cerrar el mes se escribe una carta corta; se puede guardar, editar o borrar (borrar es definitivo).
   - *Sobres*: porcentaje por sobre y préstamos entre sobres con nota.
   - *Preguntas sin prisa* en Cuentas, *silencio por encargo* hasta el lunes y *tono* (directo, amable, silencioso).
+  - *Tu dinero* (Ajustes): días de pago propios e ingreso extra, colchón, ahorro por pago y dinero para gastar.
   - *Brújula* en Inicio: círculo flotante cuya aguja se sacude y apunta a donde conviene mirar; al tocarla muestra una nota, sin cambiar de pantalla.
 - **Estructura (canvas aprobado).** Cada pantalla tiene un título grande con el momento del día (en Inicio, el saludo y la hora). El menú es un mosaico de secciones. La barra inferior es fija: Inicio, Movimientos, Registrar, Estadísticas y Cuentas. Los formularios se abren como hojas inferiores.
 - **Modo calmado (la interfaz de la app).** Pensado para que nada abrume, también para personas con TDAH: un dato principal, una acción y el detalle solo al tocar.
@@ -89,6 +92,9 @@ node --test tests/calm.test.js          # modo calmado: Hoy, Sobres, Tarjetas, m
 node --test tests/intent.test.js        # más de 200 frases y lo que Ábaco debe entender
 node --test tests/focus.test.js         # herramientas para TDAH, cálculo y flujos
 node --test tests/quick.test.js         # notificación rápida con un puente de Android simulado
+node --test tests/finance.test.js       # fechas de pago, cobros y dinero libre
+node --test tests/aurora-tools.test.js  # cada herramienta de Aurora: hace, no repite, pregunta y se deshace
+node --test tests/aurora-app.test.js    # Aurora y las reglas del dinero en la app real
 ```
 
 `tests/fixtures/legacy-v2/` es una copia congelada de la app anterior. La prueba de migración la usa para generar datos del formato antiguo.

@@ -83,6 +83,7 @@ dependencies {
 tasks.register<Copy>("copyAbacoWebAssets") {
     from(rootProject.file("index.html"))
     from(rootProject.file("aurora-in.html"))   // página invisible para lo que Aurora anota con la app cerrada
+    from(rootProject.file("aurora-tools.json"))   // catálogo de herramientas: Android lo entrega sin abrir la app
     from(rootProject.file("styles.css"))
     from(rootProject.file("js")) { into("js") }
     from(rootProject.file("fonts")) { into("fonts") }

@@ -14,14 +14,14 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * Lo que Aurora te pide anotar (gasto, ingreso o «deshaz lo último»).
+ * Lo que Aurora te pide anotar o cambiar (gasto, ingreso, «deshaz lo último» o cualquier herramienta de su catálogo).
  *
  * Un solo escritor a la vez: Ábaco guarda TODO su estado en cada cambio, así que dos copias
  * escribiendo a la vez se pisarían. Por eso:
  *  - Ábaco abierta → lo aplica la misma pantalla que estás viendo (y se repinta).
  *  - Ábaco cerrada → se abre una página invisible (aurora-in.html) con la misma base, se aplica y se cierra.
  *    Mientras corre, la app espera antes de cargar su pantalla.
- * La regla de negocio vive en js/abaco-aurora-in.js; aquí solo se transporta y se recuerda.
+ * La regla de negocio vive en js/abaco-aurora-in.js y js/abaco-aurora-tools.js; aquí solo se transporta y se recuerda.
  */
 internal object AuroraInbox {
     private const val STORE = "abaco_aurora_inbox"
@@ -111,10 +111,12 @@ internal object AuroraInbox {
         loadUrl("file:///android_asset/aurora-in.html")
     }
 
-    /** Lo único que la página invisible puede pedirle a Android: refrescar la copia para Aurora. */
+    /** Lo único que la página invisible puede pedirle a Android: refrescar la copia para Aurora y poner o quitar avisos de recordatorios. */
     private class HeadlessAndroid(private val c: Context) {
         @JavascriptInterface fun auroraShareEnabled(): Boolean = AuroraShare.isEnabled(c)
         @JavascriptInterface fun publishSnapshot(json: String) = AuroraShare.publish(c, json)
+        @JavascriptInterface fun scheduleLocalNotification(id: String, title: String, body: String, whenMillis: Long) = ReminderScheduler.schedule(c, id, title, body, whenMillis)
+        @JavascriptInterface fun cancelLocalNotification(id: String) = ReminderScheduler.cancel(c, id)
     }
 
     /** Puente por el que la página entrega el resultado. Se agrega también a la pantalla principal. */

@@ -8,6 +8,9 @@
  * Un solo escritor: si Ábaco está abierta, lo aplica la pantalla con sus datos vivos; si está
  * cerrada, una página invisible (aurora-in.html) abre la base, guarda y se cierra.
  *
+ * Desde el contrato v2 también llega { action: 'run', tool, args }: cualquier herramienta del catálogo
+ * (js/abaco-aurora-tools.js). «add» y «undo» siguen igual para la Aurora que ya está instalada.
+ *
  * Parte pura (applyRequest) probada en Node; el resto es pegamento de navegador.
  * Browser: window.AbacoAuroraIn.
  */
@@ -140,10 +143,34 @@
 
   /* ---------- navegador ---------- */
 
-  let live = null;   // { data, categories(), after() } cuando la pantalla de Ábaco está abierta
+  let live = null;   // { getData, getCategories, after, sync } cuando la pantalla de Ábaco está abierta
 
   /* La pantalla de Ábaco se registra al arrancar: así lo aplica ella misma (un solo escritor). */
-  function attach(getData, getCategories, after) { live = { getData, getCategories, after }; }
+  function attach(getData, getCategories, after, sync) { live = { getData, getCategories, after, sync }; }
+
+  const toolsApi = () => globalThis.AbacoAuroraTools || (typeof require === 'function' ? require('./abaco-aurora-tools.js') : null);
+
+  /* Una petición completa: herramienta nueva (run) o puente de antes (add, undo). */
+  async function answer(data, requestId, req, { categories, sync } = {}) {
+    const T = toolsApi();
+    if (req && req.action === 'run') return T.run(data, { id: requestId, tool: req.tool, args: req.args }, sync);
+    const result = await applyRequest(data, req, { categories });
+    if (result.ok && T) {
+      const label = req.action === 'undo' ? null : (req.kind === 'pago_tarjeta' ? 'pago de tarjeta' : req.kind) + ' de ' + money(req.amount) + (req.description ? ' en ' + String(req.description).slice(0, 60) : '');
+      try { await T.noteLegacy(data, requestId, req.action === 'undo' ? req.entryId : result.entryId, label, sync); } catch (e) { /* el movimiento ya está guardado; solo faltaría en la lista de deshacer */ }
+    }
+    return result;
+  }
+
+  /* Programa o quita los avisos de los recordatorios que cambió Aurora (mismo identificador que usa js/app.js). */
+  function notifId(id) { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return String(h % 2147483647); }
+  function ring(alarms, native) {
+    if (!native || !native.scheduleLocalNotification) return;
+    for (const r of alarms || []) {
+      native.cancelLocalNotification(notifId(r.id));
+      if (!r.cancel) native.scheduleLocalNotification(notifId(r.id), 'Ábaco · Recordatorio', String(r.text || ''), r.when);
+    }
+  }
 
   /* Página invisible (Ábaco cerrada): abre la base igual que la app. */
   let headless = null;
@@ -156,7 +183,7 @@
       const cats = (r.app && r.app.categories) || null;
       const data = w.AbacoData.createDataService({
         ledger: r.ledger, app: r.app, store: r.store,
-        onCommit: () => { if (w.AbacoShare) w.AbacoShare.publish(data.view(), { categories: cats }); }
+        onCommit: () => { if (w.AbacoShare) { const v = data.view(); w.AbacoShare.publish(v, { categories: v.app.categories || cats }); } }
       });
       return { data, categories: cats };
     });
@@ -172,12 +199,17 @@
         const data = await live.getData();
         if (!data) result = { ok: false, error: 'Ábaco aún está abriendo tus datos; intenta en un momento.' };
         else {
-          result = await applyRequest(data, req, { categories: live.getCategories() });
-          if (result.ok && live.after) { try { live.after(); } catch (e) { /* repintar no debe cambiar el resultado */ } }
+          result = await answer(data, String(requestId), req, { categories: live.getCategories(), sync: live.sync });
+          const looked = req.action === 'run' && toolsApi().reads(req.tool); // una consulta no repinta: puede haber algo a medio escribir
+          if (result.ok && !looked && live.after) { try { live.after(); } catch (e) { /* repintar no debe cambiar el resultado */ } }
         }
       } else {
         const h = await (headless || bootHeadless());
-        result = await applyRequest(h.data, req, { categories: h.categories });
+        result = await answer(h.data, String(requestId), req, { categories: h.categories });
+      }
+      if (result.alarms) {
+        try { ring(result.alarms, globalThis.AndroidBridge); } catch (e) { /* el recordatorio quedó guardado aunque el aviso falle */ }
+        delete result.alarms;
       }
     } catch (e) {
       result = { ok: false, error: 'Ábaco no pudo abrir tus datos: ' + (e && e.message ? e.message : 'error desconocido') };
@@ -186,5 +218,5 @@
     return result;
   }
 
-  return { applyRequest, pickAccount, pickCategory, attach, bootHeadless, handle, MAX_AMOUNT };
+  return { applyRequest, answer, ring, notifId, pickAccount, pickCategory, attach, bootHeadless, handle, MAX_AMOUNT };
 });
