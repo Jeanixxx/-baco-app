@@ -235,3 +235,19 @@ test('la migración ocurre una sola vez: la segunda apertura carga el estado v3'
   assert.equal(statuses[1], 'loaded');
   assert.equal(statuses[2], 10000);
 });
+
+test('la categoría y la nota que se eligen después de guardar («¿Qué fue?») sobreviven a cerrar la app', async () => {
+  const page = await harness();
+  const r = await page.evaluate(async () => {
+    const opts = { storage: { getItem: () => null } };
+    const { store, ledger } = await AbacoStore.open(opts);
+    ledger.income({ amount: 50, accountId: ledger.liquidAccounts()[0].id });
+    const e = ledger.expense({ amount: 10, accountId: ledger.liquidAccounts()[0].id });
+    await store.commit(ledger, {});
+    ledger.annotate(e.id, { category: 'comida', description: 'Antojo' });
+    await store.commit(ledger, {});
+    const again = (await AbacoStore.open(opts)).ledger.entries.find((x) => x.id === e.id);
+    return [again.description, again.meta.category];
+  });
+  assert.deepEqual(r, ['Antojo', 'comida']);
+});

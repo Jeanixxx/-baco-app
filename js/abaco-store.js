@@ -1,7 +1,7 @@
 /* Ábaco · almacenamiento único en IndexedDB (Fase 3).
  *
  * Una sola base de datos, «abaco». Cada guardado es UNA transacción:
- *  - entries: movimientos del ledger (append-only; solo cambia el marcador de revertido).
+ *  - entries: movimientos del ledger (append-only; solo cambian el marcador de revertido, la descripción y la categoría).
  *  - records: colecciones vigentes (cuentas, tarjetas, MSI, préstamos, cobros, metas,
  *    inversiones, presupuestos) y datos de la app.
  *  - legacy: copia de solo lectura del formato antiguo, tomada en la migración.
@@ -81,12 +81,16 @@
 
   const hasLegacyData = (legacy) => COLLECTIONS.some((k) => Array.isArray(legacy[k]) && legacy[k].length) || !!legacy.user_id;
 
+  /* Lo único que puede cambiar de un movimiento guardado: si está revertido, su descripción y su categoría (annotate).
+   * Sin esto, lo que se elegía en «¿Qué fue?» se veía en pantalla pero se perdía al cerrar la app. */
+  const sign = (e) => (e.reversed ? '1' : '0') + e.description + '\n' + JSON.stringify(e.meta || {});
+
   class AbacoStore {
     constructor(db, { Ledger, migrate }) {
       this.db = db;
       this.Ledger = Ledger;
       this.migrate = migrate;
-      this.persisted = new Map(); // id del movimiento -> marcador de revertido ya guardado
+      this.persisted = new Map(); // id del movimiento -> huella de lo que ya se guardó (ver sign)
     }
 
     /* Abre la base y devuelve { store, ledger, app, status }.
@@ -124,15 +128,16 @@
       for (const key of COLLECTIONS) data[key] = (await wrap(records.get(key))) || [];
       const app = (await wrap(records.get('app'))) || {};
       const ledger = this.Ledger.fromJSON(data);
-      this.persisted = new Map(entries.map((e) => [e.id, !!e.reversed]));
+      this.persisted = new Map(entries.map((e) => [e.id, sign(e)]));
       return { ledger, app };
     }
 
-    /* Guarda el estado completo en una sola transacción. Solo escribe movimientos nuevos o revertidos. */
+    /* Guarda el estado completo en una sola transacción. Solo escribe movimientos nuevos o que cambiaron. */
     commit(ledger, app = {}) {
       const data = ledger.toJSON();
-      const pending = data.entries.filter((e) => !this.persisted.has(e.id) || this.persisted.get(e.id) !== !!e.reversed);
+      const pending = data.entries.filter((e) => this.persisted.get(e.id) !== sign(e));
       // Serializar todo ANTES de abrir la transacción: un valor no clonable no deja escrituras a medias.
+      const signs = pending.map(sign);
       const ops = [];
       try {
         for (const e of pending) ops.push(['entries', structuredClone(e), undefined]);
@@ -143,7 +148,7 @@
         return Promise.reject(new StorageError('NOT_SERIALIZABLE', 'Hay datos que no se pueden guardar: ' + e.message));
       }
       return this._write(ops, () => {
-        data.entries.forEach((e) => this.persisted.set(e.id, !!e.reversed));
+        pending.forEach((e, i) => this.persisted.set(e.id, signs[i]));
       });
     }
 
