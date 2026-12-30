@@ -103,7 +103,8 @@
       overlay.addEventListener('click', (e) => { if (e.target === overlay) finish(fields.length ? null : false); });
 
       const first = fields.length ? inputs[fields[0].id] : ok;
-      setTimeout(() => first.focus(), 30);
+      // si ya se tocó otro campo, no se le quita el foco: lo escrito caía en el primero
+      setTimeout(() => { if (!card.contains(document.activeElement)) first.focus(); }, 30);
     });
   }
 

@@ -115,6 +115,18 @@ test('editar suscripción: cambia nombre, monto y fecha válidos', async () => {
   assert.deepEqual([s.name, s.amount, s.date], ['Spotify', 149, '2026-12-01']);
 });
 
+test('diálogo: si la persona ya tocó otro campo, no le regresa el foco al primero', async () => {
+  await open();
+  await register();
+  const focused = await page.evaluate(async () => {
+    askFields({ title: 'Prueba', fields: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] });
+    document.getElementById('dlg-b').focus();
+    await new Promise((r) => setTimeout(r, 80));
+    return document.activeElement.id;
+  });
+  assert.equal(focused, 'dlg-b');
+});
+
 test('registro: crea cuentas por defecto y guarda el usuario', async () => {
   await open();
   await register('Ana');
