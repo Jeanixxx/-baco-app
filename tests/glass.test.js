@@ -475,8 +475,9 @@ test('cartas: se escribe sola al cambiar de mes, se lee, se edita y borrar es de
   await seed();
   // Un mes después, los movimientos de ahora son del "mes anterior".
   await page.evaluate(() => {
-    const d = new Date();
-    window.__abacoNow = new Date(d.getFullYear(), d.getMonth() + 1, 3, 12).getTime();
+    const d = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 3, 12);
+    while (d.getDay() < 2) d.setDate(d.getDate() + 1); // ni domingo ni lunes: ese día la revisión de domingo ocupa el lugar de la carta
+    window.__abacoNow = d.getTime();
   });
   const creada = await page.evaluate(() => !!AbacoExtrasUI.checkLetters());
   assert.equal(creada, true);
