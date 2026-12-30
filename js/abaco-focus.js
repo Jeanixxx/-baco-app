@@ -16,6 +16,7 @@
   'use strict';
 
   const DAY = 86400000;
+  const finance = root.AbacoFinance || (typeof require === 'function' ? require('./abaco-finance.js') : null);
   const RETURN_DAYS = 7;
   const money = (n) => '$' + (Number(n) || 0).toLocaleString('es-MX', { maximumFractionDigits: 2 });
   const startOfDay = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -32,18 +33,7 @@
   const shouldWelcomeBack = (lastSeen, now) => daysAway(lastSeen, now) >= RETURN_DAYS;
 
   /* Próximo cobro de una suscripción (misma regla que Hoy). */
-  function nextCharge(sub, t) {
-    if (!sub || !sub.date) return null;
-    const ref = new Date(String(sub.date) + 'T12:00:00');
-    if (isNaN(ref)) return null;
-    const today = new Date(startOfDay(t));
-    const step = sub.range === 'semanal' ? 7 : sub.range === 'quincenal' ? 14 : 0;
-    let d = new Date(ref); d.setHours(0, 0, 0, 0);
-    if (step) { while (d < today) d = new Date(d.getTime() + step * DAY); return d; }
-    d = new Date(today.getFullYear(), today.getMonth(), ref.getDate());
-    if (d < today) d = new Date(today.getFullYear(), today.getMonth() + 1, ref.getDate());
-    return d;
-  }
+  const nextCharge = (sub, t, extras) => finance.nextCharge(sub, t, extras || (typeof state === 'object' && state ? state.extras : null));
 
   /* Cobros de los próximos `horizon` días: suscripciones activas y mensualidades a meses.
    * fill: 0..100, se llena mientras se acerca (100 = hoy). */
@@ -52,7 +42,7 @@
     const out = [];
     for (const s of st.subscriptions || []) {
       if (s.active === false) continue;
-      const d = nextCharge(s, t);
+      const d = nextCharge(s, t, st.extras);
       if (!d) continue;
       const days = Math.round((d.getTime() - today) / DAY);
       if (days <= horizon) out.push({ kind: 'sub', id: s.id, name: s.name, amount: Number(s.amount) || 0, at: d.getTime(), days });

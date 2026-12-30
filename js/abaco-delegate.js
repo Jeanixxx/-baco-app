@@ -22,6 +22,7 @@
     'data-card-edit': (v) => editCard(v),
     'data-card-del': (v) => deleteCard(v),
     'data-loan-pay': (v) => markLoanPayment(v),
+    'data-loan-edit': (v) => editLoan(v),
     'data-edit': (v) => editKanban(v),
     'data-del': (v) => deleteKanban(v),
     'data-account-edit': (v) => editAccount(v),

@@ -24,13 +24,15 @@
 
   /* Veces que se cobra al mes cada frecuencia. */
   const PER_MONTH = { mensual: 1, quincenal: 2, semanal: 52 / 12, anual: 1 / 12 };
+  /* Quien sabe cuántas veces se cobra al mes (p. ej. cada día de pago) lo dice en `perMonth`. */
+  const perMonth = (s) => Number(s.perMonth) || PER_MONTH[s.frequency] || PER_MONTH.mensual;
 
   /* ---------- suscripciones ---------- */
 
   /* subs: [{ name, amount, frequency }]. Devuelve costo mensual, anual y acumulado por mes. */
   function subscriptions(subs = [], { months = 12 } = {}) {
     const rows = subs.map((s) => {
-      const per = PER_MONTH[s.frequency] || PER_MONTH.mensual;
+      const per = perMonth(s);
       const monthly = num(s.amount) * per;
       return { name: s.name || 'Suscripción', amount: cents(s.amount), frequency: s.frequency || 'mensual', monthly: cents(monthly), yearly: cents(monthly * 12) };
     });
@@ -50,7 +52,7 @@
   function cancelSaving(subs, name, { months = 12 } = {}) {
     const target = subs.find((s) => s.name === name);
     if (!target) return { saved: 0, months };
-    const per = PER_MONTH[target.frequency] || PER_MONTH.mensual;
+    const per = perMonth(target);
     return { saved: cents(num(target.amount) * per * months), months };
   }
 

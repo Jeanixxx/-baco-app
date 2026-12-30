@@ -667,14 +667,10 @@ function renderUpcoming(){
   if (!list) return;
   const items = [];
   const now = new Date();
-  const y = now.getFullYear(), m = now.getMonth();
-  // Suscripciones: día de cobro en el mes
-  (state.subscriptions||[]).forEach(s => {
-    if (!s.date) return;
-    const day = parseInt(String(s.date).slice(8,10), 10);
-    if (!day) return;
-    let next = new Date(y, m, day);
-    if (next < new Date(y, m, now.getDate())) next = new Date(y, m + 1, day);
+  // Suscripciones: su próximo cobro (js/abaco-finance.js)
+  (state.subscriptions||[]).filter(s => s.active !== false).forEach(s => {
+    const next = AbacoFinance.nextCharge(s, now, state.extras);
+    if (!next) return;
     const diff = Math.ceil((next - now) / 86400000);
     items.push({
       title: s.name,
@@ -720,11 +716,14 @@ function renderUpcoming(){
         <div class="when">${esc(it.when)}</div>
       </div>`).join('');
   }
-  // Banner de corte (día 1-5 o 15-18 como quincena típica MX)
+  // Banner de corte: tus días de pago si los configuraste; si no, día 1-5 o 15-18 como quincena típica MX
   if (banner) {
     const d = now.getDate();
     let msg = '';
-    if (d >= 1 && d <= 5) msg = 'Estás en zona de <strong>corte / quincena de inicio de mes</strong>. Revisa suscripciones y MSI para no llevarte sorpresas.';
+    if (AbacoFinance.of(state.extras).payDays.length) {
+      const left = Math.round((AbacoFinance.nextPayday(state.extras, now) - AbacoFinance.midnight(now)) / 86400000);
+      if (left <= 3) msg = (left ? 'Se acerca' : 'Hoy es') + ' tu <strong>día de pago</strong>. Buen momento para mirar lo que falta por pagar.';
+    } else if (d >= 1 && d <= 5) msg = 'Estás en zona de <strong>corte / quincena de inicio de mes</strong>. Revisa suscripciones y MSI para no llevarte sorpresas.';
     else if (d >= 14 && d <= 18) msg = 'Se acerca o estás en la <strong>quincena</strong>. Buen momento para mirar lo que falta por pagar.';
     else if (d >= 27) msg = 'Cierra el mes con calma: checa <strong>préstamos, tarjetas y suscripciones</strong> antes del próximo corte.';
     if (msg) {
@@ -1394,7 +1393,10 @@ function renderSubCalendar(){
   const el=$('subCalendar'); if(!el||el.classList.contains('hidden')) return;
   const now=new Date(); const y=now.getFullYear(), m=now.getMonth();
   const first=new Date(y,m,1); const startPad=(first.getDay()+6)%7; const daysInMonth=new Date(y,m+1,0).getDate();
-  const byDay={}; (state.subscriptions||[]).forEach(s=>{ if(!s.date)return; const d=parseInt(String(s.date).slice(8,10),10); if(!d)return; (byDay[d]=byDay[d]||[]).push(s); });
+  const byDay={}; (state.subscriptions||[]).filter(s=>s.active!==false).forEach(s=>{
+    const days=AbacoFinance.followsPay(s,state.extras)?AbacoFinance.payDays(state.extras).map(d=>Math.min(d,daysInMonth)):[parseInt(String(s.date||'').slice(8,10),10)];
+    days.forEach(d=>{ if(d)(byDay[d]=byDay[d]||[]).push(s); });
+  });
   let html=['L','M','M','J','V','S','D'].map(d=>`<div class="dow">${d}</div>`).join('');
   for(let i=0;i<startPad;i++) html+=`<div class="sub-cal-day"></div>`;
   for(let day=1;day<=daysInMonth;day++){ const has=byDay[day]; html+=`<div class="sub-cal-day ${has?'has-sub':''} ${day===now.getDate()?'today':''}" title="${has?has.map(s=>s.name).join(', '):''}">${day}${has?'<div class="dot"></div>':''}</div>`; }
@@ -1738,7 +1740,7 @@ function renderSavings(){
       <div class="item-icon inc">🏦</div>
       <div class="item-body">
         <div class="item-title">${esc(s.name)}</div>
-        <div class="item-meta">${s.type==='open'?'Abierto':money(current)+' / '+money(target)}${s.annualRate?` · ${s.annualRate}% anual`:''}${s.note?' · '+esc(s.note):''}</div>
+        <div class="item-meta">${s.type==='open'?'Abierto':money(current)+' / '+money(target)}${s.due?' · para el '+esc(s.due):''}${s.annualRate?` · ${s.annualRate}% anual`:''}${s.note?' · '+esc(s.note):''}</div>
         ${target?`<div class="progress"><div style="width:${pct}%"></div></div>`:''}
         ${estimate?`<div class="item-meta">Rendimiento estimado pendiente: ${money(estimate)}</div>`:''}
       </div>
@@ -1748,11 +1750,12 @@ function renderSavings(){
   list.querySelectorAll('.item').forEach(el=>el.onclick=()=>{
     const s=saves.find(x=>x.id===el.dataset.saveId); if(!s)return;
     const estimate=savingsYieldEstimate(s);
-    const actions=[{label:'🗑️ Borrar',danger:true,onClick:()=>deleteSaving(s.id)}];
+    const actions=[{label:'✏️ Editar',onClick:()=>editSaving(s.id)},{label:'🗑️ Borrar',danger:true,onClick:()=>deleteSaving(s.id)}];
     if(estimate>0) actions.unshift({label:'＋ Aplicar rendimiento',onClick:()=>applySavingYield(s.id)});
     showDetail(s.name,[
       {lbl:'Actual',val:money(s.current)},
       {lbl:'Meta',val:s.type==='open'?'Abierto':money(s.target)},
+      {lbl:'Para cuándo',val:s.due||'Sin fecha'},
       {lbl:'Rendimiento anual',val:s.annualRate?`${s.annualRate}%`:'Sin configurar'},
       {lbl:'Estimado pendiente',val:money(estimate)},
       {lbl:'Nota',val:s.note||'—'}
@@ -1833,11 +1836,11 @@ function loanPayment(principal,annualRate,months){
 }
 function renderLoans(){
   const list=$('loanList');if(!list)return;
-  list.innerHTML=state.loans.length?state.loans.map(l=>{const pct=Math.round(l.paid/l.term*100),remaining=Math.max(0,l.term-l.paid);return `<div class="form-card"><div class="budget-row-top"><div><div class="item-title">🏦 ${esc(l.name)}</div><div class="account-type">${esc(l.type)} · ${l.annualRate||0}% anual</div></div><div class="loan-payment">${money(l.payment)}/mes</div></div><div class="progress"><div style="width:${pct}%"></div></div><div class="module-kpis"><span>${l.paid}/${l.term} pagos</span><span>Restan ${remaining}</span><button type="button" class="btn btn-purple btn-sm" data-loan-pay="${l.id}" ${remaining?'':'disabled'}>${remaining?'Marcar pago':'Liquidado'}</button></div></div>`;}).join(''):'<div class="empty"><p>Sin préstamos por ahora. Cuando tengas uno, agrégalo aquí.</p></div>';
+  list.innerHTML=state.loans.length?state.loans.map(l=>{const pct=Math.round(l.paid/l.term*100),remaining=Math.max(0,l.term-l.paid);return `<div class="form-card"><div class="budget-row-top"><div><div class="item-title">🏦 ${esc(l.name)}</div><div class="account-type">${esc(l.type)} · ${l.annualRate||0}% anual${l.payDay?' · se paga el día '+l.payDay:''}</div></div><div class="loan-payment">${money(l.payment)}/mes</div></div><div class="progress"><div style="width:${pct}%"></div></div><div class="module-kpis"><span>${l.paid}/${l.term} pagos</span><span>Restan ${remaining}</span><button type="button" class="btn btn-ghost btn-sm" data-loan-edit="${l.id}">Editar</button><button type="button" class="btn btn-purple btn-sm" data-loan-pay="${l.id}" ${remaining?'':'disabled'}>${remaining?'Marcar pago':'Liquidado'}</button></div></div>`;}).join(''):'<div class="empty"><p>Sin préstamos por ahora. Cuando tengas uno, agrégalo aquí.</p></div>';
   
 }
 
-const SUB_RANGE_LABELS = {mensual:'Mensual', quincenal:'Quincenal', semanal:'Semanal'};
+const SUB_RANGE_LABELS = AbacoFinance.RANGE_LABELS;
 function subRangeLabel(r){ return SUB_RANGE_LABELS[r] || 'Mensual'; }
 function openSubForm(){
   const panel = $('subFormPanel');
@@ -1860,7 +1863,7 @@ function addSubscription(){
   const range=state.subRange||'mensual';
   if(!name){ toast('Escribe el nombre'); $('subName')?.focus(); return; }
   if(amount<=0){ toast('Indica un monto válido'); return; }
-  if(!dateVal){ toast('Elige una fecha'); return; }
+  if(!dateVal && range!=='pago'){ toast('Elige una fecha'); return; }   // cada día de pago: la fecha sale de tus días de pago
   const item={
     id:uid(),
     name,
@@ -1884,14 +1887,24 @@ async function editSubscription(id){
   const r=await askFields({title:'Editar suscripción',fields:[
     {id:'name',label:'Nombre',value:s.name},
     {id:'amount',label:'Monto $',value:String(s.amount),type:'number',inputmode:'decimal'},
-    {id:'date',label:'Fecha de cobro (AAAA-MM-DD)',value:s.date||todayInputValue(),placeholder:'2026-11-15'}
+    {id:'date',label:'Fecha de cobro (AAAA-MM-DD)',value:s.date||todayInputValue(),placeholder:'2026-11-15'},
+    {id:'range',label:'Cada cuánto',type:'select',value:s.range||'mensual',options:Object.entries(SUB_RANGE_LABELS).map(([value,label])=>({value,label}))},
+    {id:'accountId',label:'Sale de (opcional)',type:'select',value:s.accountId||'',options:[{value:'',label:'Sin elegir'},...(state.accounts||[]).filter(a=>a.kind==='liquid'),...(state.cards||[])].map(a=>a.id?{value:a.id,label:a.name}:a)}
   ],confirmLabel:'Guardar'});
   if(!r) return;
   const name=r.name.trim()||s.name, amount=Math.max(0,safeNum(r.amount));
   const date=r.date.trim()||s.date;
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(new Date(date+'T12:00:00').getTime())){toast('La fecha debe tener el formato AAAA-MM-DD');return;}
-  s.name=name; s.amount=amount; s.date=date;
+  s.name=name; s.amount=amount; s.date=date; s.range=r.range||s.range;
+  if(r.accountId) s.accountId=r.accountId; else delete s.accountId;
   save(); renderSubscriptions(); renderInicio(); toast('Suscripción actualizada');
+}
+/* En pausa: se conserva, pero no cuenta en los cobros ni en los totales. */
+function togglePauseSubscription(id){
+  const s=state.subscriptions.find(x=>x.id===id); if(!s) return;
+  s.active = s.active===false;
+  save(); closeDetail(); renderSubscriptions(); renderInicio();
+  toast(s.active ? 'Suscripción reanudada' : 'Suscripción en pausa');
 }
 async function deleteSubscription(id){
   if(!await askConfirm('¿Borrar esta suscripción?')) return;
@@ -1906,20 +1919,16 @@ function subscriptionDetail(s){
   showDetail(s.name || 'Suscripción', [
     {lbl:'Monto', val: money(s.amount)},
     {lbl:'Fecha', val: s.date || '—'},
-    {lbl:'Rango', val: subRangeLabel(s.range)},
+    {lbl:'Rango', val: subRangeLabel(s.range) + (s.active===false ? ' · en pausa' : '')},
     {lbl:'Equiv. mensual', val: money(monthlyEquivalent(s))},
     {lbl:'Creada', val: formatDate(s.created_at)},
   ], [
     { label: '✏️ Editar', onClick: () => editSubscription(s.id) },
+    { label: s.active===false ? '▶️ Reanudar' : '⏸️ Pausar', onClick: () => togglePauseSubscription(s.id) },
     { label: '🗑️ Borrar', danger: true, onClick: () => deleteSubscription(s.id) }
   ]);
 }
-function monthlyEquivalent(s){
-  const a = safeNum(s.amount);
-  if(s.range==='semanal') return a * 52 / 12;
-  if(s.range==='quincenal') return a * 2;
-  return a;
-}
+function monthlyEquivalent(s){ return AbacoFinance.monthly(s, state.extras); }
 function renderSubChart(subs){
   const bars = $('subChartBars');
   const empty = $('subChartEmpty');
@@ -1946,8 +1955,9 @@ function renderSubscriptions(){
   const summary = $('subSummary');
   if(!list) return;
   const subs = [...(state.subscriptions||[])].sort((a,b)=>(a.date||'').localeCompare(b.date||''));
-  const monthlyTotal = subs.reduce((sum,s)=>sum+monthlyEquivalent(s),0);
-  const count = subs.length;
+  const active = subs.filter(s=>s.active!==false);
+  const monthlyTotal = active.reduce((sum,s)=>sum+monthlyEquivalent(s),0);
+  const count = active.length;
   if(summary){
     summary.innerHTML = `<div class="stat"><div class="n">${count}</div><div class="l">Activas</div></div>
       <div class="stat"><div class="n">${money(monthlyTotal)}</div><div class="l">Gasto / mes</div></div>
@@ -1969,7 +1979,7 @@ function renderSubscriptions(){
       <div class="item-icon shop">🔁</div>
       <div class="item-body">
         <div class="item-title">${esc(s.name)}</div>
-        <div class="item-meta">${subRangeLabel(s.range)} · ${esc(s.date||'—')} · ~${money(monthlyEquivalent(s))}/mes</div>
+        <div class="item-meta">${s.active===false?'En pausa · ':''}${subRangeLabel(s.range)} · ${esc(s.range==='pago'?'tus días de pago':(s.date||'—'))} · ~${money(monthlyEquivalent(s))}/mes</div>
       </div>
       <div class="item-amount neg">${money(s.amount)}</div>
     </div>

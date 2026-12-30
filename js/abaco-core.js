@@ -72,6 +72,24 @@
     return Array.from({ length: n }, (_, i) => (i === n - 1 ? totalC - base * (n - 1) : base));
   }
 
+  /* Fecha AAAA-MM-DD que exista de verdad (31 de febrero no). */
+  function isoDay(value) {
+    const s = String(value).trim();
+    const d = new Date(s + 'T12:00:00');
+    const pad = (n) => String(n).padStart(2, '0');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(d.getTime()) || `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` !== s) {
+      throw new CoreError('INVALID_DATE', 'Fecha inválida');
+    }
+    return s;
+  }
+
+  /* Día del mes, de 1 a 31. */
+  function monthDay(value) {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1 || n > 31) throw new CoreError('INVALID_DATE', 'El día debe ir de 1 a 31');
+    return n;
+  }
+
   class Ledger {
     constructor({ now = () => Date.now(), uid = defaultUid } = {}) {
       this.now = now;
@@ -281,18 +299,44 @@
 
     /* ---------- ahorros (metas) ---------- */
 
-    createGoal({ name, amount, type = 'open', target = 0, accountId } = {}) {
+    /* Puede empezar en cero. `due` es la fecha para juntarlo (AAAA-MM-DD, opcional). Con `outside`, lo que ya
+     * llevas estaba apartado fuera de tus cuentas: entra como saldo inicial y no se descuenta de ninguna. */
+    createGoal({ name, amount, type = 'open', target = 0, accountId, due = '', outside = false } = {}) {
       const label = String(name || '').trim() || 'Ahorro';
-      const c = toCents(amount);
-      const acc = this._liquidOrFirst(accountId);
+      const c = toCents(amount || 0, { allowZero: true });
+      const targetC = toCents(target || 0, { allowZero: true });
+      const from = c === 0 ? null : outside ? EXT.OPENING : this._liquidOrFirst(accountId).id;
       const id = this.uid();
       this._internal(id, label, 'goal');
-      this.goals.set(id, { id, name: label, type, targetC: toCents(target || 0, { allowZero: true }) });
-      this.post('ahorro', `Ahorro: ${label}`, [
-        { account: acc.id, amount: -c },
-        { account: id, amount: c }
-      ], { goalId: id });
-      return this.goals.get(id);
+      const goal = { id, name: label, type, targetC };
+      if (due) goal.due = isoDay(due);
+      this.goals.set(id, goal);
+      try {
+        if (c > 0) this.post(outside ? 'saldo_inicial' : 'ahorro', `Ahorro${outside ? ' (saldo inicial)' : ''}: ${label}`, [
+          { account: from, amount: -c },
+          { account: id, amount: c }
+        ], { goalId: id });
+      } catch (e) { // sin saldo: no debe quedar un ahorro vacío que nadie pidió
+        this.goals.delete(id); this.accounts.delete(id); this.balances.delete(id);
+        throw e;
+      }
+      return goal;
+    }
+
+    /* Cambia nombre, meta o fecha sin mover dinero. `due: ''` quita la fecha; `target: 0` lo deja abierto. */
+    updateGoal({ goalId, name, target, due } = {}) {
+      const goal = this.goals.get(goalId);
+      if (!goal) throw new CoreError('NOT_FOUND', 'Ahorro no encontrado');
+      const label = name === undefined ? goal.name : String(name || '').trim();
+      if (!label) throw new CoreError('INVALID_NAME', 'Escribe el nombre del ahorro');
+      const targetC = target === undefined ? goal.targetC : toCents(target || 0, { allowZero: true });
+      const day = due === undefined ? goal.due : due ? isoDay(due) : undefined;
+      goal.name = label;
+      this.accounts.get(goalId).name = label;
+      goal.targetC = targetC;
+      if (target !== undefined) goal.type = targetC > 0 ? 'target' : 'open';
+      if (day) goal.due = day; else delete goal.due;
+      return goal;
     }
 
     contributeGoal({ goalId, amount, accountId } = {}) {
@@ -335,22 +379,38 @@
 
     /* ---------- préstamos ---------- */
 
-    loan({ name, principal, annualRate = 0, term, type = 'personal', disburse = false, accountId, paymentCents } = {}) {
+    loan({ name, principal, annualRate = 0, term, type = 'personal', disburse = false, accountId, paymentCents, payDay } = {}) {
       const label = String(name || '').trim() || 'Préstamo';
       const p = toCents(principal);
       const n = Math.max(1, Math.floor(Number(term) || 0));
       const rate = Number(annualRate) || 0;
       const scheduledC = paymentCents ? Math.round(paymentCents) : monthlyPaymentCents(p, rate, n);
+      const day = payDay ? monthDay(payDay) : null;
       const id = this.uid();
       this._internal(id, label, 'loan');
       // Con disburse=false se registra una deuda ya existente (saldo inicial, como en la app actual).
       const counterpart = disburse ? this._liquidOrFirst(accountId).id : EXT.OPENING;
-      this.loans.set(id, { id, name: label, type, principalC: p, annualRate: rate, term: n, paymentC: scheduledC, paid: 0 });
+      this.loans.set(id, { id, name: label, type, principalC: p, annualRate: rate, term: n, paymentC: scheduledC, paid: 0, ...(day ? { payDay: day } : {}) });
       this.post('prestamo', `Deuda: ${label}`, [
         { account: id, amount: -p },
         { account: counterpart, amount: p }
       ], { loanId: id, disburse: !!disburse });
       return this.loans.get(id);
+    }
+
+    /* Cambia nombre, mensualidad o día de pago (1 a 31; '' lo quita) sin mover dinero. */
+    updateLoan({ loanId, name, payment, payDay } = {}) {
+      const loan = this.loans.get(loanId);
+      if (!loan) throw new CoreError('NOT_FOUND', 'Préstamo no encontrado');
+      const label = name === undefined ? loan.name : String(name || '').trim();
+      if (!label) throw new CoreError('INVALID_NAME', 'Escribe el nombre de la deuda');
+      const paymentC = payment === undefined ? loan.paymentC : toCents(payment);
+      const day = payDay === undefined ? loan.payDay : payDay ? monthDay(payDay) : undefined;
+      loan.name = label;
+      this.accounts.get(loanId).name = label;
+      loan.paymentC = paymentC;
+      if (day) loan.payDay = day; else delete loan.payDay;
+      return loan;
     }
 
     /* Sin `amount` paga la mensualidad; con `amount` abona esa cantidad (topada a lo que falta). */
@@ -519,7 +579,8 @@
       const owner = maps.find((m) => m.has(refId));
       if (!owner) throw new CoreError('NOT_FOUND', 'Registro no encontrado');
       const live = this.entries.filter((e) => !e.reversed && e.meta && (
-        e.meta.debtorId === refId || e.meta.goalId === refId || e.meta.investmentId === refId || e.meta.loanId === refId));
+        e.meta.debtorId === refId || e.meta.goalId === refId || e.meta.investmentId === refId || e.meta.loanId === refId ||
+        (e.type !== 'reversa' && e.postings.some((p) => p.account === refId)))); // también los rendimientos: si no, ese dinero quedaba perdido
       const reversals = [];
       for (const e of live) {
         // Un pago de préstamo ya no se deshace solo: se borra el préstamo completo con sus pagos.
@@ -562,6 +623,63 @@
       if (category != null && String(category).trim()) entry.meta = { ...(entry.meta || {}), category: String(category).trim() };
       if (incomeType != null && String(incomeType).trim() && entry.type === 'ingreso') entry.meta = { ...(entry.meta || {}), incomeType: String(incomeType).trim() };
       return entry;
+    }
+
+    /* Deshace una orden completa «como si no hubiera pasado» (lo usa «deshacer» de Aurora): lo que agregó deja de
+     * contar y lo que había borrado o corregido vuelve a contar, con los mismos identificadores. Los importes se
+     * compensan en UN solo movimiento oculto: el ledger sigue siendo solo de agregar. Falla sin tocar nada. */
+    undoEntries(entryIds, description = 'Orden deshecha') {
+      const list = entryIds.map((id) => {
+        const e = this.entries.find((x) => x.id === id);
+        if (!e) throw new CoreError('NOT_FOUND', 'Movimiento no encontrado');
+        return e;
+      });
+      const net = new Map();
+      for (const e of list) for (const p of e.postings) net.set(p.account, (net.get(p.account) || 0) - p.amount);
+      const postings = [...net].filter(([, amount]) => amount !== 0).map(([account, amount]) => ({ account, amount }));
+      const entry = postings.length ? this.post('reversa', description, postings, { undoes: entryIds.slice() }) : null;
+      if (entry) entry.reversed = true;
+      const own = new Set(entryIds);
+      for (const e of list) {
+        e.reversed = true;
+        const original = e.meta && e.meta.reverses && !own.has(e.meta.reverses) ? this.entries.find((x) => x.id === e.meta.reverses) : null;
+        if (original) original.reversed = false;
+      }
+      return entry;
+    }
+
+    /* Corrige un gasto o un ingreso: el anterior deja de contar y queda uno nuevo con los datos corregidos.
+     * accountId puede ser una cuenta de dinero o, en un gasto, la cuenta de una tarjeta de crédito. */
+    correct(entryId, { amount, accountId, at, description, category, incomeType } = {}) {
+      const old = this.entries.find((e) => e.id === entryId);
+      if (!old) throw new CoreError('NOT_FOUND', 'Movimiento no encontrado');
+      if (old.reversed) throw new CoreError('ALREADY_REVERSED', 'Este movimiento ya fue revertido');
+      if (old.type !== 'gasto' && old.type !== 'ingreso') throw new CoreError('INVALID_ENTRY', 'Solo se pueden corregir gastos o ingresos');
+      const own = old.postings.find((p) => p.account.indexOf('ext:') !== 0);
+      const c = amount == null ? Math.abs(own.amount) : toCents(amount);
+      const acc = this._account(accountId || own.account);
+      const card = [...this.cards.values()].find((x) => x.accountId === acc.id);
+      if (acc.kind !== 'liquid' && !(old.type === 'gasto' && acc.kind === 'credit')) throw new CoreError('NOT_LIQUID', 'Elige una cuenta de dinero disponible');
+      const sign = old.type === 'gasto' ? -1 : 1;
+      const meta = { ...(old.meta || {}) };
+      if (card) meta.cardId = card.id; else delete meta.cardId;
+      if (category) meta.category = category;
+      if (incomeType && old.type === 'ingreso') meta.incomeType = incomeType;
+      // Se revisa el resultado final antes de tocar nada: así corregir es todo o nada.
+      const end = new Map([[own.account, this.balance(own.account) - own.amount]]);
+      end.set(acc.id, (end.has(acc.id) ? end.get(acc.id) : this.balance(acc.id)) + sign * c);
+      for (const [id, b] of end) if (this._account(id).kind === 'liquid' && b < 0) throw new CoreError('INSUFFICIENT_FUNDS', 'Saldo disponible insuficiente en ' + this._account(id).name);
+      const cancel = () => {
+        this.post('reversa', 'Corregido: ' + old.description, old.postings.map((p) => ({ account: p.account, amount: -p.amount })), { reverses: entryId }).reversed = true;
+        old.reversed = true;
+      };
+      if (old.type === 'gasto') cancel(); // primero vuelve el dinero; en un ingreso, primero entra el corregido
+      const fixed = this.post(old.type, description || old.description, [
+        { account: acc.id, amount: sign * c },
+        { account: old.type === 'gasto' ? EXT.EXPENSE : EXT.INCOME, amount: -sign * c }
+      ], meta, at == null ? old.at : at);
+      if (old.type === 'ingreso') cancel();
+      return fixed;
     }
 
     setBudget({ category, amount, description = '' } = {}) {
@@ -742,5 +860,5 @@
     }
   }
 
-  return { Ledger, CoreError, EXT, toCents, monthlyPaymentCents, splitCents };
+  return { Ledger, CoreError, EXT, toCents, monthlyPaymentCents, splitCents, isoDay };
 });

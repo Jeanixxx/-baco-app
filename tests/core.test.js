@@ -410,3 +410,64 @@ test('annotate cambia descripción y categoría sin tocar importes ni saldos', (
   l.reverse(e.id);
   assert.throws(() => l.annotate(e.id, { category: 'x' }), /revertido/);
 });
+
+/* ---------- metas con fecha, corregir y deshacer ---------- */
+
+test('una meta puede empezar en cero, llevar fecha y venir de dinero que ya estaba aparte', () => {
+  const l = new Ledger({ now: () => Date.UTC(2026, 10, 1) });
+  const acc = l.createAccount({ name: 'BBVA', balance: 100 });
+  const g = l.createGoal({ name: 'Viaje', type: 'target', target: 900, due: '2027-01-31' });
+  assert.deepEqual([g.due, l.balance(g.id)], ['2027-01-31', 0]);
+  const h = l.createGoal({ name: 'Bici', type: 'target', target: 500, amount: 200, outside: true });
+  assert.deepEqual([l.balance(h.id), l.balance(acc.id)], [20000, 10000]);
+  assert.throws(() => l.createGoal({ name: 'x', target: 1, due: '2027-02-31' }), /Fecha/);
+  const n = l.goals.size;
+  assert.throws(() => l.createGoal({ name: 'Sin saldo', amount: 5000, accountId: acc.id }), /insuficiente/);
+  assert.equal(l.goals.size, n, 'si no alcanza, no queda un ahorro vacío');
+  l.updateGoal({ goalId: g.id, name: 'Viaje largo', target: 0, due: '' });
+  assert.deepEqual([g.name, g.type, g.due], ['Viaje largo', 'open', undefined]);
+  assert.equal(l.verify().ok, true);
+  assert.deepEqual(Ledger.fromJSON(JSON.parse(JSON.stringify(l.toJSON()))).goals.get(h.id), h);
+});
+
+test('correct cambia monto y cuenta sin dejar rastro a la vista; si no alcanza, no toca nada', () => {
+  const l = new Ledger({ now: () => Date.UTC(2026, 10, 1) });
+  const a = l.createAccount({ name: 'A', balance: 100 });
+  const b = l.createAccount({ name: 'B', balance: 50 });
+  const e = l.expense({ amount: 100, accountId: a.id, category: 'comida' });
+  const f = l.correct(e.id, { amount: 40, accountId: b.id });
+  assert.deepEqual([l.balance(a.id), l.balance(b.id), f.meta.category], [10000, 1000, 'comida']);
+  assert.deepEqual(l.entries.filter((x) => !x.reversed && x.type !== 'saldo_inicial').map((x) => x.id), [f.id]);
+  const before = JSON.stringify(l.toJSON());
+  assert.throws(() => l.correct(f.id, { amount: 60 }), /insuficiente en B/);
+  assert.equal(JSON.stringify(l.toJSON()), before);
+  const i = l.income({ amount: 100, accountId: b.id });
+  l.expense({ amount: 105, accountId: b.id });
+  assert.throws(() => l.correct(i.id, { amount: 90 }), /insuficiente/);
+  assert.equal(l.balance(b.id), 500);
+  l.correct(i.id, { amount: 200 });
+  assert.equal(l.balance(b.id), 10500);
+  assert.equal(l.verify().ok, true);
+});
+
+test('undoEntries regresa una orden completa, también lo que había borrado', () => {
+  const l = new Ledger({ now: () => Date.UTC(2026, 10, 1) });
+  const a = l.createAccount({ name: 'A', balance: 100 });
+  const e = l.expense({ amount: 30, accountId: a.id });
+  const r = l.reverse(e.id);
+  const live = () => l.entries.filter((x) => !x.reversed).map((x) => x.id);
+  l.undoEntries([r.id]);
+  assert.deepEqual(live(), [l.entries[0].id, e.id], 'el gasto borrado vuelve con su mismo identificador');
+  assert.equal(l.balance(a.id), 7000);
+  assert.equal(l.verify().ok, true);
+});
+
+test('borrar un ahorro o inversión con rendimientos no deja dinero perdido', () => {
+  const l = new Ledger({ now: () => Date.UTC(2026, 10, 1) });
+  const a = l.createAccount({ name: 'A', balance: 100 });
+  const i = l.invest({ name: 'CETES', amount: 60, accountId: a.id });
+  l.accrue({ holdingId: i.id, amount: 5 });
+  l.deleteRecord(i.id);
+  assert.equal(l.balance(i.id), 0);
+  assert.equal(l.balance(a.id), 10000);
+});

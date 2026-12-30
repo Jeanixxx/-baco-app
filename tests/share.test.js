@@ -68,3 +68,54 @@ test('sin puente de Android no publica y no falla', () => {
   assert.equal(S.enabled(), false);
   assert.equal(S.publish(view), false);
 });
+
+/* ---------- v2: lo que hace falta para decidir compras ---------- */
+
+const NOW = new Date(2026, 10, 12, 9).getTime();
+const at = (y, m, d) => new Date(y, m - 1, d, 12).getTime();
+const v2 = (extra = {}, app = {}) => S.buildSnapshot({ ...view, expenses: [{ id: 'e1', category: 'comida', amount: 85, created_at: NOW - 1000 }], ...extra, app }, NOW);
+
+test('v2: suscripciones con su ritmo, su próximo cobro y su cuenta; las que están en pausa no van', () => {
+  const s = v2({}, {
+    extras: { finance: { payDays: [10, 24] } },
+    subscriptions: [
+      { id: 's1', name: 'Cine', amount: 200, range: 'mensual', date: '2026-10-20', accountId: 'c1' }, { id: 's2', name: 'Gimnasio', amount: 90, range: 'semanal', date: '2026-11-06' },
+      { id: 's3', name: 'Dominio', amount: 300, range: 'anual', date: '2026-01-05' }, { id: 's4', name: 'Fondo', amount: 50, range: 'pago', accountId: 'a1' },
+      { id: 's5', name: 'Clases', amount: 70, range: 'quincenal', date: '2026-11-01' }, { id: 's6', name: 'Vieja', amount: 1, range: 'mensual', date: '2026-11-01', active: false }]
+  });
+  assert.equal(s.v, 1, 'la Aurora instalada sigue leyendo lo mismo');
+  assert.equal(s.v2, true);
+  assert.deepEqual(s.subscriptions, [
+    { name: 'Cine', amount: 200, every: 'monthly', next: at(2026, 11, 20), account: 'Visa' },
+    { name: 'Gimnasio', amount: 90, every: 'weekly', next: at(2026, 11, 13), account: '' },
+    { name: 'Dominio', amount: 300, every: 'yearly', next: at(2027, 1, 5), account: '' },
+    { name: 'Fondo', amount: 50, every: 'payday', next: at(2026, 11, 24), account: 'Nómina' },
+    { name: 'Clases', amount: 70, every: 'payday', next: at(2026, 11, 24), account: '' }]);
+  assert.equal(v2({}, { subscriptions: [{ name: 'Clases', amount: 70, range: 'quincenal', date: '2026-11-01' }] }).subscriptions[0].every, 'biweekly', 'sin fechas propias, cada 14 días');
+});
+
+test('v2: días de pago, colchón, ahorro por pago y dinero para gastar', () => {
+  const s = v2({}, { extras: { finance: { payDays: [24, 10], payAmount: 4000, extra: { day: 3, amount: 500 }, cushion: 450, savePerPay: { kind: 'percent', value: 10 }, spending: { amount: 600, from: NOW - 5000, until: null } } } });
+  assert.deepEqual(s.payday, { days: [10, 24], extra: { day: 3, amount: 500 }, amount: 4000, next: at(2026, 11, 24), configured: true });
+  assert.equal(s.cushion, 450);
+  assert.deepEqual(s.savePerPay, { kind: 'percent', value: 10 });
+  assert.deepEqual(s.spending, { amount: 600, from: NOW - 5000, until: null, spent: 85 });
+});
+
+test('v2: sin configurar nada, valores honestos', () => {
+  const s = v2();
+  assert.deepEqual(s.payday, { days: [], extra: null, amount: null, next: null, configured: false });
+  assert.deepEqual([s.cushion, s.savePerPay, s.spending, s.subscriptions, s.goals], [300, null, null, [], []]);
+  const t = v2({}, { extras: { profile: { payFreq: 'quincenal', payAmount: 1000 } } });
+  assert.deepEqual(t.payday, { days: [15, 31], extra: null, amount: 1000, next: at(2026, 11, 15), configured: false });
+});
+
+test('v2: metas con su fecha, y el próximo pago de una deuda si tiene día', () => {
+  const s = v2({
+    savings: [{ name: 'Viaje', target: 3000, current: 500, due: '2027-03-01' }, { name: 'Bici', target: 900, current: 0, due: '' }, { name: 'Suelto', target: 0, current: 10 }],
+    loans: [{ name: 'Lavadero', current: 800, payment: 100, paid: 3, payDay: 20 }, { name: 'Caja', current: 50, payment: 50, paid: 0 }]
+  });
+  assert.deepEqual(s.goals, [{ name: 'Viaje', target: 3000, saved: 500, due: at(2027, 3, 1) }, { name: 'Bici', target: 900, saved: 0, due: null }]);
+  assert.deepEqual(s.loans, [{ name: 'Lavadero', owed: 800, payment: 100, next: at(2026, 11, 20) }, { name: 'Caja', owed: 50, payment: 50 }], 'una deuda con pagos hechos sigue en la copia');
+  assert.ok(!JSON.stringify(s).includes('"id"'));
+});

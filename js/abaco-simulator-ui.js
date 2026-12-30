@@ -22,7 +22,7 @@
 
   function resultSubscriptions() {
     const subs = (state.subscriptions || []).filter((s) => s.active !== false)
-      .map((s) => ({ name: s.name, amount: s.amount, frequency: s.range || 'mensual' }));
+      .map((s) => ({ name: s.name, amount: s.amount, frequency: s.range === 'pago' ? 'cada pago' : s.range || 'mensual', perMonth: AbacoFinance.monthly({ ...s, amount: 1 }, state.extras) }));
     if (!subs.length) return note('Aún no tienes suscripciones. Agrégalas en Suscripciones para verlas aquí.');
     const r = SIM.subscriptions(subs, { months: 12 });
     const rows = r.rows.map((s) => row(`${s.name} · ${s.frequency}`, `${fmt(s.monthly)}/mes`)).join('');

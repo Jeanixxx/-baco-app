@@ -3,13 +3,16 @@
  * Ábaco guarda sus datos dentro del WebView, donde ninguna otra app puede verlos. Si la persona lo
  * activa en Ajustes, cada vez que se guarda algo esta pieza arma una copia RESUMIDA (totales, cuentas,
  * presupuestos, deudas y los últimos movimientos) y se la pasa a Android, que solo la entrega a Aurora
- * (app/src/main/java/mx/abaco/app/AuroraProvider.kt). Nunca incluye el PIN ni identificadores internos.
+ * (app/src/main/java/mx/abaco/app/AuroraProvider.kt). Desde la v2 lleva también lo que hace falta para decidir una
+ * compra: suscripciones, días de pago, metas, colchón, ahorro por pago y dinero para gastar. Nunca incluye el PIN ni identificadores internos.
  * Apagado por defecto. En el navegador (sin AndroidBridge) no hace nada.
  */
 (function (root) {
   'use strict';
 
   const MAX_MOVEMENTS = 400;
+  const EVERY = { semanal: 'weekly', quincenal: 'biweekly', mensual: 'monthly', anual: 'yearly', pago: 'payday' };
+  const F = root.AbacoFinance || (typeof require === 'function' ? require('./abaco-finance.js') : null);
 
   /* La siguiente cuota sin pagar de cada compra a meses (la única fecha de pago que Ábaco conoce). */
   function upcoming(v, now) {
@@ -18,6 +21,27 @@
       const next = (p.installments || []).filter((i) => !i.paid).sort((a, b) => a.due - b.due)[0];
       return next ? { concept: p.concept, card: card.get(p.cardId) || '', amount: next.amount, due: next.due } : null;
     }).filter((x) => x && x.due >= now - 31 * 86400000).sort((a, b) => a.due - b.due).slice(0, 8);
+  }
+
+  /* Lo que Aurora necesita para decidir con tus fechas de pago (contrato v2). Todas las fechas van en milisegundos, a mediodía. */
+  function finances(v, now) {
+    const app = v.app || {};
+    const extras = app.extras;
+    const f = F.of(extras);
+    const at = (d) => (d ? F.noon(d) : null);
+    const nameOf = new Map([...(v.accounts || []), ...(v.cards || [])].map((a) => [a.id, a.name]));
+    return {
+      v2: true,
+      subscriptions: (app.subscriptions || []).filter((s) => s && s.active !== false).map((s) => ({
+        name: s.name, amount: Number(s.amount) || 0, every: F.followsPay(s, extras) ? 'payday' : EVERY[s.range] || 'monthly',
+        next: at(F.nextCharge(s, now, extras)), account: nameOf.get(s.accountId) || ''
+      })),
+      payday: { days: F.payDays(extras), extra: f.extra, amount: F.payAmount(extras), next: at(F.comingPayday(v, extras, now)), configured: f.payDays.length > 0 },
+      goals: (v.savings || []).filter((g) => g.target > 0).map((g) => ({ name: g.name, target: g.target, saved: g.current, due: at(F.parseDay(g.due)) })),
+      cushion: f.cushion,
+      savePerPay: f.savePerPay,
+      spending: F.spending(v, extras, now)
+    };
   }
 
   /* Arma la copia a partir de la vista de AbacoData (en pesos). Pura: sin DOM ni Android. */
@@ -43,13 +67,15 @@
       accounts: accounts.map((a) => ({ name: a.name, type: a.type, balance: a.balance })),
       cards: (v.cards || []).map((c) => ({ name: c.name, limit: c.limit, owed: c.balance })),
       budgets: (v.budgets || []).map((b) => ({ category: b.category, amount: b.amount, spent: b.spent, remaining: b.remaining })),
-      loans: (v.loans || []).filter((l) => !l.paid && l.current > 0).map((l) => ({ name: l.name, owed: l.current, payment: l.payment })),
+      // `paid` son los pagos hechos, no «ya está pagada»: lo que manda es lo que falta
+      loans: (v.loans || []).filter((l) => l.current > 0).map((l) => { const d = F.nextLoanPayment(l, now); return { name: l.name, owed: l.current, payment: l.payment, ...(d ? { next: F.noon(d) } : {}) }; }),
       owedToMe: (v.debtors || []).filter((d) => !d.settled && d.remaining > 0).map((d) => ({ person: d.person, concept: d.concept, amount: d.remaining })),
       movements,
       // para que Aurora pregunte con tus categorías reales y sepa que esta versión de Ábaco acepta anotaciones
       categories: (categories || []).map((c) => (typeof c === 'string' ? c : c && c.name)).filter(Boolean),
       upcoming: upcoming(v, now),
-      accepts: ['gasto', 'ingreso', 'deshacer', 'tarjeta', 'pago_tarjeta', 'traspaso']
+      accepts: ['gasto', 'ingreso', 'deshacer', 'tarjeta', 'pago_tarjeta', 'traspaso'],
+      ...finances(v, now)
     };
   }
 

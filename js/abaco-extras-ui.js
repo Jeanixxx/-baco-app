@@ -11,6 +11,7 @@
   'use strict';
 
   const X = window.AbacoExtras;
+  const F = window.AbacoFinance;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const money = X.money;
@@ -413,6 +414,30 @@
   const shareOn = () => !!(window.AbacoShare && AbacoShare.enabled());
   const quickOn = () => !!(window.AbacoQuick && AbacoQuick.available() && AbacoQuick.enabled());
 
+  /* Valor corto de cada renglón de «Tu dinero». */
+  function finLabel(k) {
+    const f = F.of(ex());
+    if (k === 'pay') return f.payDays.length ? F.dayList(f.payDays) : 'Sin elegir';
+    if (k === 'cushion') return money(f.cushion);
+    if (k === 'saving') return !f.savePerPay ? 'No' : f.savePerPay.kind === 'percent' ? f.savePerPay.value + '%' : money(f.savePerPay.value);
+    return f.spending ? money(f.spending.amount) : 'No';
+  }
+
+  /* Un diálogo por decisión; lo que se deja vacío se quita. */
+  function finFields(k) {
+    const f = F.of(ex());
+    const day = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    const amount = (id, label, v) => ({ id, label, type: 'number', inputmode: 'decimal', value: v == null ? '' : String(v) });
+    return {
+      pay: { title: 'Días de pago', fields: [{ id: 'payDays', label: 'Días del mes', value: F.dayList(f.payDays), placeholder: '10 y 24' }, amount('payAmount', 'Cuánto te llega cada vez $ (opcional)', F.payAmount(ex()))] },
+      extra: { title: 'Ingreso extra del mes', fields: [amount('extraDay', 'Qué día del mes', f.extra && f.extra.day), amount('extraAmount', 'Monto $ (opcional)', f.extra && f.extra.amount)] },
+      cushion: { title: 'Colchón', fields: [amount('cushion', 'Monto $', f.cushion)] },
+      saving: { title: 'Ahorro por pago', fields: [{ id: 'save', label: 'Monto o porcentaje', value: f.savePerPay ? f.savePerPay.value + (f.savePerPay.kind === 'percent' ? '%' : '') : '', placeholder: '500 o 10%' }] },
+      spending: { title: 'Dinero para gastar', fields: [amount('spend', 'Monto $', f.spending && f.spending.amount),
+        { id: 'spendFrom', label: 'Desde (vacío = ahora)', type: 'date', value: f.spending ? day(f.spending.from) : '' }, { id: 'spendUntil', label: 'Hasta (opcional)', type: 'date', value: f.spending && f.spending.until ? day(f.spending.until) : '' }] }
+    }[k];
+  }
+
   const CONFIG_SHEETS = {
     tone: { title: 'Cómo te hablo', hint: 'Una sola decisión por hoja.', render: () => Object.entries(TONES).map(([k, [t, d]]) => opt('tone', k, t, d, ex().prefs.tone === k)).join('') + done },
     sky: { title: 'Cielo', hint: 'El fondo y los colores de la app.', render: () => Object.entries(SKY).map(([k, t]) => opt('theme', k, t, k === 'auto' ? 'Día de día y noche de noche' : '', (window.AbacoSky ? AbacoSky.getMode() : 'auto') === k)).join('') + done },
@@ -437,7 +462,7 @@
         : '<div class="cs-note">Disponible en la app de Android.</div>') + done
     },
     aurora: {
-      title: 'Compartir con Aurora', hint: 'Aurora es tu asistente de voz. Podrá consultar tus movimientos y saldos para responderte; no puede cambiar nada.',
+      title: 'Compartir con Aurora', hint: 'Aurora es tu asistente de voz. Podrá consultar tus movimientos y saldos, y anotar o cambiar cosas aquí cuando se lo pidas. Todo lo que hace se puede deshacer; nada mueve dinero de verdad.',
       render: () => (window.AbacoShare && AbacoShare.available()
         ? opt('aurora-set', '1', 'Sí', 'Una copia resumida (sin PIN) queda disponible solo para Aurora', shareOn()) + opt('aurora-set', '0', 'No', 'Aurora no ve nada', !shareOn())
         : '<div class="cs-note">Disponible en la app de Android.</div>') + done
@@ -447,6 +472,40 @@
       render: () => { const p = ex().prefs; const on = p.silenceUntil && now() < p.silenceUntil; return opt('silence', 'off', 'No', 'Te aviso como siempre', !on) + opt('silence', 'on', 'Hasta el lunes', 'No te digo nada hasta entonces', on) + done; }
     },
     metrics: { title: 'Mis medidas', hint: 'Las que verás en Estadísticas. Elige las que quieras.', render: () => X.METRICS.map((m) => opt('metric', m.id, m.label, '', ex().prefs.metrics.includes(m.id), true)).join('') + done },
+    pay: {
+      title: 'Días de pago', hint: 'Con esto sé cuándo te toca cobrar y qué se paga antes.',
+      render: () => {
+        const e = ex();
+        const f = F.of(e);
+        const next = F.nextPayday(e, now());
+        const lines = [f.payDays.length ? 'Cobras los días ' + F.dayList(f.payDays) + ' del mes.' : 'Aún no eliges tus fechas.' + (next ? ' Mientras, uso las de siempre.' : ''),
+          F.payAmount(e) ? 'Cada pago: ' + money(F.payAmount(e)) + '.' : '', next ? 'El siguiente: ' + F.shortDay(next) + '.' : '',
+          f.extra ? 'Extra del mes: día ' + F.dayList([f.extra.day]) + (f.extra.amount ? ', ' + money(f.extra.amount) : '') + '.' : ''].filter(Boolean);
+        return lines.map((l) => '<p class="cs-text">' + esc(l) + '</p>').join('') +
+          '<button type="button" class="cs-link" data-x="fin" data-v="pay">Cambiar días y monto</button><br>' +
+          '<button type="button" class="cs-link" data-x="fin" data-v="extra">Ingreso extra del mes</button>' + done;
+      }
+    },
+    cushion: {
+      title: 'Colchón', hint: 'Lo que nunca cuento como dinero libre.',
+      render: () => {
+        const r = F.free({ ...viewForExtras(), msiPlans: state.msiPlans, loans: state.loans }, state, now());
+        return '<p class="cs-text">Tu colchón es de <b>' + money(r.cushion) + '</b>.</p><p class="cs-text">Libre hoy: <b>' + money(Math.max(0, r.free)) + '</b>, después del colchón y de ' + money(r.due) + ' que se cobran antes de tu siguiente pago.</p>' +
+          '<button type="button" class="cs-link" data-x="fin" data-v="cushion">Cambiar el colchón</button>' + done;
+      }
+    },
+    saving: {
+      title: 'Ahorro por pago', hint: 'Lo que quieres apartar cada vez que cobras. Es una intención: no mueve dinero solo.',
+      render: () => { const v = finLabel('saving'); return '<p class="cs-text">' + (v === 'No' ? 'Todavía no eliges cuánto.' : 'De cada pago: <b>' + esc(v) + '</b>.') + '</p><button type="button" class="cs-link" data-x="fin" data-v="saving">Cambiar</button>' + done; }
+    },
+    spending: {
+      title: 'Dinero para gastar', hint: 'Lo que te das permiso de gastar en un periodo.',
+      render: () => {
+        const s = F.spending(viewForExtras(), ex(), now());
+        return '<p class="cs-text">' + (s ? 'Llevas <b>' + money(s.spent) + '</b> de <b>' + money(s.amount) + '</b>' + (s.until ? ', hasta el ' + esc(F.shortDay(s.until)) : '') + '.' : 'No tienes un monto asignado.') + '</p>' +
+          '<button type="button" class="cs-link" data-x="fin" data-v="spending">Cambiar</button>' + done;
+      }
+    },
     data: {
       title: 'Mis datos', hint: 'Son tuyos: expórtalos o bórralos cuando quieras.',
       render: () => '<div class="cs-actions"><button type="button" class="btn btn-ghost" data-x="data" data-v="export">Exportar copia</button>' +
@@ -469,6 +528,8 @@
       row('quick', 'Notificación rápida', window.AbacoQuick && AbacoQuick.available() ? (quickOn() ? 'Sí' : 'No') : 'Android') +
       row('aurora', 'Compartir con Aurora', window.AbacoShare && AbacoShare.available() ? (shareOn() ? 'Sí' : 'No') : 'Android') +
       row('silence', 'Silencio', silent ? 'Hasta el lunes' : 'No') + '</div>' +
+      '<div class="calm-list">' + row('pay', 'Días de pago', finLabel('pay')) + row('cushion', 'Colchón', finLabel('cushion')) +
+      row('saving', 'Ahorro por pago', finLabel('saving')) + row('spending', 'Dinero para gastar', finLabel('spending')) + '</div>' +
       '<div class="calm-list">' + row('metrics', 'Mis medidas', String(p.metrics.length)) + row('data', 'Mis datos', 'Copias') + '</div>';
     if (window.AbacoCalm) AbacoCalm.refreshSheet();
   }
@@ -526,6 +587,18 @@
       }
       case 'unit-del': X.removeUnit(e, id); after('config'); updateEquiv(); break;
       case 'cfg': if (window.AbacoCalm && CONFIG_SHEETS[v]) AbacoCalm.openSheet(CONFIG_SHEETS[v]); break;
+      case 'fin': {
+        const def = finFields(v);
+        const f = await askFields({ ...def, body: 'Deja vacío lo que quieras quitar.', confirmLabel: 'Guardar' });
+        if (!f) break;
+        const since = def.fields.find((x) => x.id === 'spendFrom');
+        if (since && since.value && f.spendFrom === since.value) f.spendFrom = F.of(e).spending.from; // no la movió: conserva la hora
+        for (const k of Object.keys(f)) if (!String(f[k]).trim() && k !== 'spendFrom') f[k] = 'no';
+        const r = F.configure(e, f, t);
+        if (!r.ok) { toast(r.error); break; }
+        after('config'); toast('Guardado');
+        break;
+      }
       case 'pause-set': e.prefs.pause = v !== '0'; if (v !== '0') e.prefs.pauseSeconds = Number(v); after('config'); break;
       case 'quick-set': {
         const next = v === '1';

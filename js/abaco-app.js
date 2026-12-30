@@ -86,11 +86,15 @@
     return first ? first.id : undefined;
   }
 
-  /* Guarda los datos no financieros. Si la base aún no abrió, espera a que abra. */
+  /* Guarda los datos no financieros. Si la base aún no abrió, espera a que abra Y a que `state` tenga lo guardado:
+   * antes, un guardado durante el arranque (p. ej. salir de la app mientras abría) escribía listas vacías encima. */
   function persistApp() {
-    const patch = {};
-    for (const k of APP_DATA_KEYS) patch[k] = state[k];
-    return ready.then(() => data && data.setApp(patch));
+    const write = () => {
+      const patch = {};
+      for (const k of APP_DATA_KEYS) patch[k] = state[k];
+      return data.setApp(patch);
+    };
+    return data ? write() : ready.then(() => data && write());
   }
 
   /* Reemplazo de save() de la app: solo guarda datos no financieros. */
@@ -132,7 +136,18 @@
 
   /* Lo que Aurora anota con Ábaco abierta lo guarda esta pantalla con sus datos vivos (un solo escritor). */
   if (window.AbacoAuroraIn) {
-    window.AbacoAuroraIn.attach(() => ready.then((ok) => (ok ? data : null)), () => state.categories, () => refreshUI());
+    window.AbacoAuroraIn.attach(() => ready.then((ok) => (ok ? data : null)), () => state.categories, () => {
+      refreshUI();
+      // lo que Aurora también puede cambiar y refreshUI no repinta; repintar la hoja abierta y el panel basta
+      for (const name of ['renderSubscriptions', 'renderReminders', 'renderCategories', 'renderHormiga', 'renderChecklist', 'renderKanban', 'renderMenu']) {
+        try { if (typeof window[name] === 'function') window[name](); } catch (e) { console.warn('render ' + name, e); }
+      }
+      try { if (window.AbacoFocus) window.AbacoFocus.onPanel(state.activePanel); } catch (e) { /* esa pantalla no está abierta */ }
+    }, {
+      // los datos no financieros viven en `state`: Aurora trabaja sobre lo último que hay en pantalla y lo que cambia vuelve ahí
+      pull: () => Object.fromEntries(APP_DATA_KEYS.filter((k) => state[k] !== undefined).map((k) => [k, state[k]])),
+      push: (app) => { for (const k of APP_DATA_KEYS) if (app[k] !== undefined && JSON.stringify(app[k]) !== JSON.stringify(state[k])) state[k] = app[k]; }
+    });
   }
 
   /* ---------- acciones ---------- */
@@ -260,9 +275,21 @@
 
   window.addSaving = async function addSaving() {
     const type = ($$('saveTypeChips') && $$('saveTypeChips').querySelector('.chip.active') && $$('saveTypeChips').querySelector('.chip.active').dataset.val) || state.saveType || 'open';
-    await act(data.createGoal({ name: val('saveName').trim() || 'Ahorro', amount: val('saveCurrent'), type, target: val('saveTarget') || 0, accountId: defaultLiquidId() }), {
-      okMessage: 'Ahorro creado y separado de tu disponible'
+    await act(data.createGoal({ name: val('saveName').trim() || 'Ahorro', amount: val('saveCurrent'), type, target: val('saveTarget') || 0, due: val('saveDue'), accountId: defaultLiquidId() }), {
+      onOk() { clear('saveName', 'saveTarget', 'saveCurrent', 'saveDue'); closeOpForm('saveMenuPanel'); }, okMessage: 'Ahorro creado y separado de tu disponible'
     });
+  };
+
+  window.editSaving = async function editSaving(id) {
+    const s = (state.savings || []).find((x) => x.id === id);
+    if (!s) return;
+    const f = await askFields({ title: 'Editar ahorro', body: 'Con un monto se vuelve una meta. No mueve dinero.', confirmLabel: 'Guardar', fields: [
+      { id: 'name', label: 'Nombre', value: s.name },
+      { id: 'target', label: 'Meta $ (vacío = abierto)', value: s.target ? String(s.target) : '', type: 'number', inputmode: 'decimal' },
+      { id: 'due', label: 'Para cuándo (opcional)', value: s.due || '', type: 'date' }
+    ] });
+    if (!f) return;
+    await act(data.updateGoal({ goalId: id, name: f.name, target: f.target || 0, due: f.due }), { onOk() { closeDetail(); }, okMessage: 'Ahorro actualizado' });
   };
 
   window.contributeSaving = async function contributeSaving() {
@@ -286,10 +313,22 @@
 
   window.addLoan = async function addLoan() {
     if (!ensureUser()) return;
-    await act(data.loan({ name: val('loanName').trim(), principal: val('loanPrincipal'), annualRate: val('loanRate') || 0, term: val('loanTerm'), type: val('loanType') || 'personal' }), {
-      onOk() { clear('loanName', 'loanPrincipal', 'loanRate', 'loanTerm'); closeOpForm('loanFormPanel'); },
+    await act(data.loan({ name: val('loanName').trim(), principal: val('loanPrincipal'), annualRate: val('loanRate') || 0, term: val('loanTerm'), type: val('loanType') || 'personal', payDay: val('loanPayDay') }), {
+      onOk() { clear('loanName', 'loanPrincipal', 'loanRate', 'loanTerm', 'loanPayDay'); closeOpForm('loanFormPanel'); },
       okMessage: 'Deuda registrada'
     });
+  };
+
+  window.editLoan = async function editLoan(id) {
+    const l = (state.loans || []).find((x) => x.id === id);
+    if (!l) return;
+    const f = await askFields({ title: 'Editar deuda', body: 'No mueve dinero ni cambia lo que debes.', confirmLabel: 'Guardar', fields: [
+      { id: 'name', label: 'Nombre', value: l.name },
+      { id: 'payment', label: 'Pago de cada mes $', value: String(l.payment || ''), type: 'number', inputmode: 'decimal' },
+      { id: 'payDay', label: 'Día del mes en que se paga (opcional)', value: String(l.payDay || ''), type: 'number', inputmode: 'numeric' }
+    ] });
+    if (!f) return;
+    await act(data.updateLoan({ loanId: id, name: f.name, payment: f.payment, payDay: f.payDay }), { okMessage: 'Deuda actualizada' });
   };
 
   window.markLoanPayment = async function markLoanPayment(id) {

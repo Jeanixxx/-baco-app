@@ -90,18 +90,7 @@
   }
 
   /* Próximo cobro de una suscripción a partir de su fecha de referencia y su ciclo. */
-  function nextCharge(sub, t) {
-    if (!sub || !sub.date) return null;
-    const ref = new Date(String(sub.date) + 'T12:00:00');
-    if (isNaN(ref)) return null;
-    const today = new Date(t); today.setHours(0, 0, 0, 0);
-    const step = sub.range === 'semanal' ? 7 : sub.range === 'quincenal' ? 14 : 0;
-    let d = new Date(ref); d.setHours(0, 0, 0, 0);
-    if (step) { while (d < today) d = new Date(d.getTime() + step * DAY); return d; }
-    d = new Date(today.getFullYear(), today.getMonth(), ref.getDate());
-    if (d < today) d = new Date(today.getFullYear(), today.getMonth() + 1, ref.getDate());
-    return d;
-  }
+  const nextCharge = (sub, t) => AbacoFinance.nextCharge(sub, t, extras());
 
   const whenWord = (d, t) => {
     const today = new Date(t); today.setHours(0, 0, 0, 0);
@@ -121,11 +110,12 @@
     }];
     if (e && window.AbacoExtras && AbacoExtras.isSilent(e, t)) return list;
 
-    // Día de pago (lo que se dijo en el tour): recordar anotar el ingreso, si aún no se anotó hoy.
-    const pay = e && e.profile && e.profile.payFreq;
+    // Día de pago (las fechas de Ajustes o lo que se dijo en el tour): recordar anotar el ingreso, si aún no se anotó hoy.
     const ingresoHoy = (state.incomes || []).some((x) => x.created_at >= start.getTime());
-    if (pay && window.AbacoTour && AbacoTour.isPayday(pay, t) && !ingresoHoy) {
+    if (!ingresoHoy && AbacoFinance.isPayday(e, t)) {
       list.push({ key: 'pago:' + dayKey(t), title: 'Hoy es día de pago', sub: 'Cuando te llegue, anótalo como ingreso', income: true });
+    } else if (!ingresoHoy && AbacoFinance.isExtraDay(e, t)) {
+      list.push({ key: 'extra:' + dayKey(t), title: 'Hoy te toca tu ingreso extra', sub: 'Cuando te llegue, anótalo como ingreso', income: true });
     }
 
     // Lo pesado (pagar la tarjeta, cancelar algo que no usas) llega partido en pasos chiquitos.
@@ -444,7 +434,7 @@
   }
 
   function renderDebtLeads() {
-    const debo = (state.loans || []).filter((l) => !l.paid).reduce((s, l) => s + (Number(l.current) || 0), 0);
+    const debo = (state.loans || []).reduce((s, l) => s + (Number(l.current) || 0), 0);
     const cobrar = (state.debtors || []).filter((d) => !d.settled).reduce((s, d) => s + (Number(d.remaining) || 0), 0);
     if ($('debtLeadDebo')) $('debtLeadDebo').innerHTML = debo > 0 ? 'Debes <b>' + money(debo) + '</b> en total.' : 'No debes nada por ahora.';
     if ($('debtLeadCobrar')) $('debtLeadCobrar').innerHTML = cobrar > 0 ? 'Te deben <b>' + money(cobrar) + '</b> en total.' : 'Nadie te debe por ahora.';

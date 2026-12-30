@@ -394,7 +394,7 @@
         <div class="section-title">Desglose de actividad</div>
         <div id="moneyActivity-ahorros"></div>
       </div>
-      <div class="save-menu-panel hidden" id="saveMenuPanel">
+      <div class="form-card save-menu-panel hidden" id="saveMenuPanel">
         <div class="op-form-head">
           <h3>Ahorro / Aportar</h3>
           <button type="button" class="btn btn-ghost btn-sm" id="btnCloseSaveForm">Cerrar</button>
@@ -413,6 +413,7 @@
             <input type="number" id="saveTarget" placeholder="Meta $">
             <input type="number" id="saveCurrent" placeholder="Actual $" value="0">
           </div>
+          <div class="field mt-6"><label class="note" for="saveDue">¿Para cuándo? (opcional)</label><input type="date" id="saveDue"></div>
           <div class="field mt-6"><input type="number" id="saveRate" placeholder="Rendimiento anual % (opcional)" min="0" step="0.01"></div>
           <div class="field mt-6"><input type="text" id="saveNote" placeholder="Nota"></div>
           <button class="btn btn-gold mt-6" id="btnAddSave" type="button">Crear</button>
@@ -622,6 +623,7 @@
         <div class="field"><input type="text" id="loanName" placeholder="Concepto: auto, casa, personal..."></div>
         <div class="row"><input type="number" id="loanPrincipal" placeholder="Monto inicial $" inputmode="decimal"><input type="number" id="loanRate" placeholder="Tasa anual %" step="0.01"></div>
         <div class="row mt-6"><input type="number" id="loanTerm" placeholder="Plazo en meses" min="1"><select id="loanType"><option value="personal">Personal</option><option value="auto">Auto</option><option value="hipoteca">Hipoteca</option><option value="otro">Otro</option></select></div>
+        <div class="field mt-6"><input type="number" id="loanPayDay" placeholder="Día del mes en que se paga (opcional)" min="1" max="31" inputmode="numeric"></div>
         <button class="btn btn-purple mt-6" id="btnAddLoan" type="button">Calcular y guardar</button>
       </div>
       <div class="module-note">Marca cada pago aquí sin volver a registrarlo como gasto. Así el saldo de la deuda avanza, pero tus reportes no se duplican.</div>
@@ -766,6 +768,8 @@
           <div class="chip active" data-val="mensual">Mensual</div>
           <div class="chip" data-val="quincenal">Quincenal</div>
           <div class="chip" data-val="semanal">Semanal</div>
+          <div class="chip" data-val="anual">Anual</div>
+          <div class="chip" data-val="pago">Cada día de pago</div>
         </div>
         <button class="btn btn-primary mt-6" id="btnAddSub" type="button">Guardar</button>
         <p class="note">La fecha es el próximo cobro o el día de referencia del ciclo.</p>
@@ -822,6 +826,7 @@
 <script src="js/boot.js"></script>
 <script src="js/abaco-sky.js"></script>
 <script src="js/abaco-extras.js"></script>
+<script src="js/abaco-finance.js"></script>
 <script src="js/abaco-core.js"></script>
 <script src="js/abaco-migrate.js"></script>
 <script src="js/abaco-store.js"></script>

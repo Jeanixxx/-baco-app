@@ -159,14 +159,10 @@
 
   /* ---------- día de pago (lo usa Hoy) ---------- */
 
-  /* Quincena: el 15 y el último día del mes. Mes: el último día. Semana: viernes. */
+  /* Si hay fechas configuradas en Ajustes, mandan ellas. Si no: quincena = el 15 y el último día del mes,
+     mes = el último día, semana = viernes (js/abaco-finance.js). */
   function isPayday(freq, ts) {
-    const d = new Date(ts);
-    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    if (freq === 'quincenal') return d.getDate() === 15 || d.getDate() === last;
-    if (freq === 'mensual') return d.getDate() === last;
-    if (freq === 'semanal') return d.getDay() === 5;
-    return false;
+    return AbacoFinance.isPayday({ profile: { payFreq: freq }, finance: state.extras && state.extras.finance }, ts);
   }
 
   window.AbacoTour = { start, next, isPayday, STEPS, state: () => ({ step: tour.step, pay: tour.pay }) };
