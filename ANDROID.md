@@ -60,7 +60,7 @@ El APK de prueba queda en `app/build/outputs/apk/debug/app-debug.apk`. El workfl
 Aurora es un asistente de voz aparte (`com.aurora`). Ábaco le deja **leer** una copia resumida y, desde el contrato v2, **usar sus funciones** (suscripciones, deudas, sobres, metas, movimientos…) y **deshacer** lo que hizo. Todo el detalle está en [docs/aurora.md](docs/aurora.md); aquí, lo de Android.
 
 - **Apagado por defecto.** Se activa en Ajustes → *Compartir con Aurora*. Al apagarlo se borra la copia y Aurora ya no puede anotar.
-- **Solo Aurora:** al activarlo, Ábaco guarda la huella de la firma de la Aurora instalada. Otra app con el mismo nombre de paquete pero otra firma es rechazada. Si reinstalas Aurora con otra firma, vuelve a activar el permiso.
+- **Solo Aurora:** la huella de la firma de Aurora va escrita en `AuroraShare.kt`. Otra app con el mismo nombre de paquete pero otra firma es rechazada siempre. Si Aurora cambia de llave, hay que cambiarla ahí y publicar Ábaco.
 - `js/abaco-share.js` arma la copia después de cada guardado: totales, cuentas, tarjetas, presupuestos, deudas pendientes, categorías y los últimos 400 movimientos. **No incluye el PIN ni identificadores internos.**
 - `AuroraProvider.kt`:
   - `query(content://mx.abaco.app.aurora/snapshot)`: la copia.

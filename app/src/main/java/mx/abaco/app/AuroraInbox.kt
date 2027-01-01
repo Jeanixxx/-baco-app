@@ -28,7 +28,7 @@ internal object AuroraInbox {
     private const val KEY_DONE = "done"          // id de petición → resultado (para no anotar dos veces si Aurora reintenta)
     private const val KEY_MINE = "mine"          // ids de movimientos que creó Aurora, el último al final
     private const val KEEP = 50
-    private const val TIMEOUT_S = 15L
+    private const val TIMEOUT_S = 21L           // Aurora espera 25: un poco menos, para que la respuesta alcance a llegarle
 
     private val main = Handler(Looper.getMainLooper())
     private val lock = Any()        // estado de la página invisible (lo toca el hilo principal: nunca se retiene mucho)

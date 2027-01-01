@@ -2,7 +2,7 @@
 
 Aurora es el asistente de voz de la misma persona (`com.aurora`). Con *Ajustes → Compartir con Aurora* encendido puede **leer** una copia
 resumida y **usar las funciones de Ábaco**: suscripciones, deudas, sobres, metas, recordatorios, movimientos… Nada mueve dinero de
-verdad: Ábaco solo registra. Apagado por defecto; solo atiende a la Aurora con la firma que había al encenderlo.
+verdad: Ábaco solo registra. Apagado por defecto; solo atiende a Aurora con su firma de siempre (la huella va escrita en `AuroraShare.kt`).
 
 El contrato general entre Aurora y las apps está en el repo de Aurora (`docs/apps-conectadas.md`). Esto es el lado de Ábaco (v2).
 

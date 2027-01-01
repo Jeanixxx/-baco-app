@@ -18,7 +18,12 @@ internal object AuroraShare {
     private const val KEY_SNAPSHOT = "snapshot"
     private const val KEY_AT = "at"
     private const val MAX_BYTES = 1_000_000
-    private const val KEY_PIN = "aurora_cert"
+
+    /**
+     * Huella SHA-256 del certificado con que se publica Aurora (dato público; la misma que fijan Filament Studio y Eureka). Va escrita aquí
+     * para no confiar en la primera app que llegue llamándose com.aurora. Si Aurora cambia de llave, hay que cambiarla y publicar Ábaco.
+     */
+    private const val AURORA_SHA256 = "5ba73497a8c3deddda94161042dfa5106a483332d98d7dd0b32bcee63e3b1385c"
 
     /** Único paquete que puede leer la copia. Android no permite dos apps con el mismo nombre de paquete. */
     const val READER_PACKAGE = "com.aurora"
@@ -27,33 +32,19 @@ internal object AuroraShare {
 
     fun isEnabled(c: Context) = prefs(c).getBoolean(KEY_ENABLED, false)
 
-    /**
-     * Al apagarlo se borra la copia: no queda nada guardado para compartir.
-     * Al encenderlo se guarda la huella de la firma de la Aurora instalada en ese momento: si luego
-     * otra app con el mismo nombre (otra firma) pide algo, se le niega. Reinstalar Aurora con otra
-     * firma pide volver a activar el permiso.
-     */
+    /** Al apagarlo se borra la copia: no queda nada guardado para compartir. */
     fun setEnabled(c: Context, on: Boolean) {
         val e = prefs(c).edit().putBoolean(KEY_ENABLED, on)
-        if (!on) e.remove(KEY_SNAPSHOT).remove(KEY_AT).remove(KEY_PIN)
-        else certOf(c, READER_PACKAGE)?.let { e.putString(KEY_PIN, it) }
+        if (!on) e.remove(KEY_SNAPSHOT).remove(KEY_AT)
         e.apply()
     }
 
-    /** Activado, pero la Aurora instalada tiene otra firma que la autorizada: hay que apagar y encender el permiso. */
-    fun signatureChanged(c: Context): Boolean {
-        val pinned = prefs(c).getString(KEY_PIN, null) ?: return false
-        return isEnabled(c) && certOf(c, READER_PACKAGE).let { it != null && it != pinned }
-    }
+    /** Activado, pero la app com.aurora instalada no tiene la firma de Aurora. */
+    fun signatureChanged(c: Context): Boolean = isEnabled(c) && certOf(c, READER_PACKAGE).let { it != null && it != AURORA_SHA256 }
 
-    /** ¿Quien llama es la Aurora que se autorizó? (nombre de paquete + misma firma) */
-    fun isTrustedCaller(c: Context, pkg: String?): Boolean {
-        if (pkg != READER_PACKAGE || !isEnabled(c)) return false
-        val now = certOf(c, pkg) ?: return false
-        val pinned = prefs(c).getString(KEY_PIN, null)
-        if (pinned == null) { prefs(c).edit().putString(KEY_PIN, now).apply(); return true } // activado antes de la 0.16
-        return pinned == now
-    }
+    /** ¿Quien llama es Aurora? (nombre de paquete + su firma) */
+    fun isTrustedCaller(c: Context, pkg: String?): Boolean =
+        pkg == READER_PACKAGE && isEnabled(c) && certOf(c, pkg) == AURORA_SHA256
 
     private fun certOf(c: Context, pkg: String): String? = try {
         val pm = c.packageManager
